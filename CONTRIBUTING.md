@@ -63,8 +63,8 @@ regenerated, licence headers present.
 
 Feature PRs merge into `release/<version>`; one PR merges that branch into `main` carrying the
 version bump (`VERSION`, the two SDK package versions, the changelog section). Merging it is the
-release: the `tag on merge` workflow tags `v<VERSION>` and starts the release workflow, which
-runs the gate at the tag, pushes the images, publishes both SDKs by trusted publishing and
+release: the `tag on merge` workflow tags `v<VERSION>` and starts the documentation workflow and
+the release workflow, which runs the gate at the tag, pushes the images, publishes both SDKs by trusted publishing and
 creates the GitHub Release. A tag pushed by hand still works the same way.
 
 ## Licensing of contributions
