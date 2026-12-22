@@ -19,7 +19,7 @@ import type {
   Page
 } from "./types.js";
 
-/** Body shape for {@link InternalOrgClient.createUnit}/`updateUnit`.
+/** Body shape for {@link InternalOrgClient.createUnit}.
  * @internal */
 export interface CreateOrgUnitInput {
   typeKey: string;
@@ -27,6 +27,25 @@ export interface CreateOrgUnitInput {
   code: string;
   name: string;
   isActive?: boolean;
+}
+
+/** Body shape for {@link InternalOrgClient.updateUnit}: the whole resource, every field mandatory.
+ * @internal */
+export interface UpdateOrgUnitInput {
+  parentId: string | null;
+  code: string;
+  name: string;
+  isActive: boolean;
+}
+
+/** Body shape for {@link InternalOrgClient.updateMember}: the whole resource, every field
+ * mandatory.
+ * @internal */
+export interface UpdateOrgMemberInput {
+  displayName: string;
+  email: string;
+  isActive: boolean;
+  isGuest: boolean;
 }
 
 /** Body shape for {@link InternalOrgClient.createMember}.
@@ -57,7 +76,7 @@ export interface InternalOrgClient {
   /** GET /internal/org/units/{id}. */
   getUnit(id: string): Promise<OrgUnit>;
   /** PUT /internal/org/units/{id}. */
-  updateUnit(id: string, input: CreateOrgUnitInput): Promise<OrgUnit>;
+  updateUnit(id: string, input: UpdateOrgUnitInput): Promise<OrgUnit>;
   /** DELETE /internal/org/units/{id}. */
   deleteUnit(id: string): Promise<{ id: string }>;
   /** GET /internal/org/units/{id}/subtree — the unit and its descendants, each with `depth`. */
@@ -76,7 +95,7 @@ export interface InternalOrgClient {
   /** GET /internal/org/members?companyId=... — paginated. */
   listMembers(companyId: string, page?: number, pageSize?: number): Promise<Page<OrgMember>>;
   /** PUT /internal/org/members/{id}. */
-  updateMember(id: string, input: Omit<CreateOrgMemberInput, "companyId">): Promise<OrgMember>;
+  updateMember(id: string, input: UpdateOrgMemberInput): Promise<OrgMember>;
   /** POST /internal/org/members/{id}/link-user — link a Keycloak kcSub to this member. */
   linkUser(id: string, kcSub: string): Promise<OrgMember>;
   /** DELETE /internal/org/members/{id}/link-user — unlink. */

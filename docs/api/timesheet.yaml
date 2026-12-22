@@ -69,6 +69,7 @@ paths:
         "200":
           description: Updated
           content: { application/json: { schema: { $ref: "#/components/schemas/ConfigEnvelope" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/CapabilityOrAuthzError" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
@@ -116,11 +117,12 @@ paths:
       x-required-modules: [timesheet]
       requestBody:
         required: true
-        content: { application/json: { schema: { $ref: "#/components/schemas/CreateProjectRequest" } } }
+        content: { application/json: { schema: { $ref: "#/components/schemas/UpdateProjectRequest" } } }
       responses:
         "200":
           description: Updated
           content: { application/json: { schema: { $ref: "#/components/schemas/ProjectEnvelope" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/CapabilityOrAuthzError" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -361,6 +363,7 @@ components:
       properties: { data: { $ref: "#/components/schemas/Config" } }
     UpdateConfigRequest:
       type: object
+      required: [enforceBillableWithinActual, allowBillableAboveEightHours, allowedPreviousWeeks, allowedFutureWeeks]
       properties:
         enforceBillableWithinActual: { type: boolean }
         allowBillableAboveEightHours: { type: boolean }
@@ -389,6 +392,14 @@ components:
             page: { type: integer }
             pageSize: { type: integer }
             totalPages: { type: integer }
+    UpdateProjectRequest:
+      type: object
+      required: [code, name, status]
+      properties:
+        code: { type: string, description: "^[A-Z0-9_-]{1,20}$" }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        status: { type: string, enum: [active, inactive] }
+
     CreateProjectRequest:
       type: object
       required: [code, name]

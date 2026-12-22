@@ -208,9 +208,11 @@ func (svc *Service) handleGetGlobalPolicy(w http.ResponseWriter, r *http.Request
 	errenv.WriteData(w, http.StatusOK, policyView(policy))
 }
 
+// setPolicyRequest is the PUT body: required must be stated, so an incomplete body never turns
+// the second factor off; method is needed only with required true (the store checks it).
 type setPolicyRequest struct {
 	Required bool   `json:"required"`
-	Method   string `json:"method"`
+	Method   string `json:"method,omitempty"`
 }
 
 func (svc *Service) handleSetGlobalPolicy(w http.ResponseWriter, r *http.Request) {
@@ -220,8 +222,7 @@ func (svc *Service) handleSetGlobalPolicy(w http.ResponseWriter, r *http.Request
 	}
 
 	var req setPolicyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		errenv.WriteError(w, http.StatusBadRequest, errenv.APIError{Code: errenv.CodeBadRequest, Message: "invalid request body"})
+	if !httpx.DecodePut(w, r, &req) {
 		return
 	}
 
@@ -290,8 +291,7 @@ func (svc *Service) handleSetUserPolicy(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var req setPolicyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		errenv.WriteError(w, http.StatusBadRequest, errenv.APIError{Code: errenv.CodeBadRequest, Message: "invalid request body"})
+	if !httpx.DecodePut(w, r, &req) {
 		return
 	}
 

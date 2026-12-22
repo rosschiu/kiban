@@ -21,6 +21,8 @@ export type {
   CreateOrgMemberInput,
   CreateOrgPositionInput,
   CreateOrgUnitInput,
+  UpdateOrgMemberInput,
+  UpdateOrgUnitInput,
   InternalOrgClient
 } from "./orgInternal.js";
 

@@ -179,7 +179,7 @@ func TestHTTP_GetUnit_NotFound_404(t *testing.T) {
 func TestHTTP_UpdateUnit_Success(t *testing.T) {
 	f := newAllowAllFixture(t, nil)
 	company := mustCreateCompany(t, f.svc.store, "UU1")
-	rec := doJSON(t, f, http.MethodPut, "/internal/org/units/"+company.ID.String(), `{"typeKey":"company","code":"uu1-new","name":"UU One Renamed"}`)
+	rec := doJSON(t, f, http.MethodPut, "/internal/org/units/"+company.ID.String(), `{"parentId":null,"code":"uu1-new","name":"UU One Renamed","isActive":true}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
 	}
@@ -209,7 +209,7 @@ func TestHTTP_UpdateUnit_InvalidBody_400(t *testing.T) {
 func TestHTTP_UpdateUnit_InvalidParentId_400(t *testing.T) {
 	f := newAllowAllFixture(t, nil)
 	company := mustCreateCompany(t, f.svc.store, "UU3")
-	rec := doJSON(t, f, http.MethodPut, "/internal/org/units/"+company.ID.String(), `{"code":"uu3","name":"UU3","parentId":"not-a-uuid"}`)
+	rec := doJSON(t, f, http.MethodPut, "/internal/org/units/"+company.ID.String(), `{"code":"uu3","name":"UU3","parentId":"not-a-uuid","isActive":true}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400, body=%s", rec.Code, rec.Body.String())
 	}
@@ -217,7 +217,7 @@ func TestHTTP_UpdateUnit_InvalidParentId_400(t *testing.T) {
 
 func TestHTTP_UpdateUnit_NotFound_404(t *testing.T) {
 	f := newAllowAllFixture(t, nil)
-	rec := doJSON(t, f, http.MethodPut, "/internal/org/units/"+uuid.New().String(), `{"code":"ghost","name":"Ghost"}`)
+	rec := doJSON(t, f, http.MethodPut, "/internal/org/units/"+uuid.New().String(), `{"parentId":null,"code":"ghost","name":"Ghost","isActive":true}`)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404, body=%s", rec.Code, rec.Body.String())
 	}
@@ -342,7 +342,7 @@ func TestHTTP_UpdateMember_Success(t *testing.T) {
 	f := newAllowAllFixture(t, nil)
 	company := mustCreateCompany(t, f.svc.store, "UM1")
 	member := mustCreateMember(t, f.svc.store, company.ID, "UM1-M")
-	rec := doJSON(t, f, http.MethodPut, "/internal/org/members/"+member.ID.String(), `{"displayName":"Updated","email":"upd@example.com","isActive":false}`)
+	rec := doJSON(t, f, http.MethodPut, "/internal/org/members/"+member.ID.String(), `{"displayName":"Updated","email":"upd@example.com","isActive":false,"isGuest":false}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
 	}
@@ -372,7 +372,7 @@ func TestHTTP_UpdateMember_InvalidBody_400(t *testing.T) {
 
 func TestHTTP_UpdateMember_NotFound_404(t *testing.T) {
 	f := newAllowAllFixture(t, nil)
-	rec := doJSON(t, f, http.MethodPut, "/internal/org/members/"+uuid.New().String(), `{"displayName":"Ghost"}`)
+	rec := doJSON(t, f, http.MethodPut, "/internal/org/members/"+uuid.New().String(), `{"displayName":"Ghost","email":"","isActive":true,"isGuest":false}`)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404, body=%s", rec.Code, rec.Body.String())
 	}

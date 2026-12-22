@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -189,5 +190,25 @@ func TestHTTP_MfaPolicy_Mutation_AuditRowCarriesCorrelationID(t *testing.T) {
 	if correlation == nil || *correlation != "corr-identity-1" {
 		got, _ := json.Marshal(correlation)
 		t.Fatalf("correlation_id = %s, want corr-identity-1", got)
+	}
+}
+
+// TestHTTP_MfaPolicy_MissingRequired_400: a policy body that does not state required is refused
+// on both routes and the stored policy stays; it must never read as "required: false".
+func TestHTTP_MfaPolicy_MissingRequired_400(t *testing.T) {
+	f := newHTTPTestFixtureWithAuthz(t, allowAllAuthorizer{}, nil)
+	if rec := putJSON(t, f, "/internal/identity/mfa-policy/global", `{"required":true,"method":"otp"}`); rec.Code != http.StatusOK {
+		t.Fatalf("set the global policy: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, path := range []string{"/internal/identity/mfa-policy/global", "/internal/identity/mfa-policy/users/" + uuid.NewString()} {
+		rec := putJSON(t, f, path, `{"method":"otp"}`)
+		if body := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(body, `"VALIDATION_ERROR"`) || !strings.Contains(body, `"field":"required"`) {
+			t.Errorf("PUT %s without required = %d %s, want 400 VALIDATION_ERROR naming it", path, rec.Code, body)
+		}
+	}
+	rec := httptest.NewRecorder()
+	f.svc.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/internal/identity/mfa-policy/global", nil))
+	if !strings.Contains(rec.Body.String(), `"required":true`) {
+		t.Errorf("global policy after the refused PUT = %s, want still required", rec.Body.String())
 	}
 }
