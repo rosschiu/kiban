@@ -624,7 +624,7 @@ func (q *Queries) GetPosition(ctx context.Context, id pgtype.UUID) (OrgPosition,
 }
 
 const linkMemberUser = `-- name: LinkMemberUser :one
-UPDATE org.member SET user_id = $2 WHERE id = $1 RETURNING id, company_id, code, display_name, email, user_id, is_active, is_guest
+UPDATE org.member SET user_id = $2 WHERE id = $1 AND (user_id IS NULL OR user_id = $2) RETURNING id, company_id, code, display_name, email, user_id, is_active, is_guest
 `
 
 type LinkMemberUserParams struct {
@@ -632,6 +632,8 @@ type LinkMemberUserParams struct {
 	UserID pgtype.UUID `json:"user_id"`
 }
 
+// Matches no row when the member is linked to another user, also when that link commits while
+// this statement waits on the row; linking the same user again changes nothing.
 func (q *Queries) LinkMemberUser(ctx context.Context, arg LinkMemberUserParams) (OrgMember, error) {
 	row := q.db.QueryRow(ctx, linkMemberUser, arg.ID, arg.UserID)
 	var i OrgMember

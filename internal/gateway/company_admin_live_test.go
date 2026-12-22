@@ -226,6 +226,39 @@ func TestLive_CompanyAdministrator(t *testing.T) {
 	if st, _ = call(t, http.MethodGet, "/api/org/companies/"+mine+"/members", gusBearer, nil); st != http.StatusOK {
 		t.Fatalf("former guest reads the member directory: %d, want 200", st)
 	}
+	// Gus's member cannot be re-pointed at another login: 409, Gus keeps his access and Hal gets
+	// none. Unlinking first hands the member over, and Gus is out.
+	halUsername := "cadm-hal-" + strings.ToLower(platformRandString(t, 8))
+	halPassword := "cadm-hal-" + platformRandString(t, 16)
+	platformKCEnsurePlainUser(t, plainHTTP, adminBase, kcAdmin, halUsername, halPassword)
+	halBearer := platformInteractiveLogin(t, gwBase, realm, halUsername, halPassword)
+	halSub := platformKCFindUser(t, plainHTTP, adminBase, kcAdmin, halUsername)
+	if st, _ = call(t, http.MethodGet, "/api/org/me/companies", halBearer, nil); st != http.StatusOK {
+		t.Fatalf("Hal's first request: %d", st)
+	}
+	directory := func(step, bearer string, want int) {
+		t.Helper()
+		if st, _ := call(t, http.MethodGet, "/api/org/companies/"+mine+"/members", bearer, nil); st != want {
+			t.Fatalf("%s: member directory = %d, want %d", step, st, want)
+		}
+	}
+	gusLink := "/api/org/admin/members/" + gus + "/link-user"
+	if st, env = call(t, http.MethodPost, gusLink, carolBearer, map[string]any{"kcSub": halSub}); st != http.StatusConflict {
+		t.Fatalf("link Hal to Gus's member: %d %v, want 409", st, env)
+	}
+	directory("Gus after the refused link", gusBearer, http.StatusOK)
+	directory("Hal after the refused link", halBearer, http.StatusForbidden)
+	if st, env = call(t, http.MethodPost, gusLink, carolBearer, map[string]any{"kcSub": gusSub}); st != http.StatusOK {
+		t.Fatalf("link Gus again: %d %v, want 200", st, env)
+	}
+	if st, env = call(t, http.MethodDelete, gusLink, carolBearer, nil); st != http.StatusOK {
+		t.Fatalf("unlink Gus: %d %v", st, env)
+	}
+	if st, env = call(t, http.MethodPost, gusLink, carolBearer, map[string]any{"kcSub": halSub}); st != http.StatusOK {
+		t.Fatalf("link Hal after the unlink: %d %v", st, env)
+	}
+	directory("Gus after the unlink", gusBearer, http.StatusForbidden)
+	directory("Hal once linked", halBearer, http.StatusOK)
 
 	// Any active member reads the position and group directories of their company; Carol is
 	// no member of the other company and gets 403 there.

@@ -6,9 +6,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"sync"
 	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/rosschiu/kiban/internal/audit"
 )
@@ -101,6 +108,100 @@ func TestMember_LinkUser_FakedHTTP(t *testing.T) {
 	}
 	if unlinked.UserID != nil {
 		t.Fatalf("expected member to be unlinked, got %v", unlinked.UserID)
+	}
+}
+
+// mappedUsers lists the subjects of a member's mapped_user tuples: who holds what is granted to
+// the member.
+func mappedUsers(t *testing.T, pool *pgxpool.Pool, memberID uuid.UUID) []string {
+	t.Helper()
+	rows, err := pool.Query(context.Background(), `
+		SELECT subject_id FROM authz.tuple
+		WHERE object_type = 'member' AND object_id = $1 AND relation = 'mapped_user' ORDER BY subject_id`, memberID.String())
+	if err != nil {
+		t.Fatalf("read mapped_user tuples: %v", err)
+	}
+	subs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatalf("read mapped_user tuples: %v", err)
+	}
+	return subs
+}
+
+// TestMember_LinkUser_AlreadyLinked: a member linked to one user is refused for another and
+// keeps the first link and its tuple; the same user again succeeds; after an unlink the other
+// user links and is the only one holding the member's tuple.
+func TestMember_LinkUser_AlreadyLinked(t *testing.T) {
+	admin := adminPool(t)
+	resetOrgFixtures(t, admin)
+	store := newTestStore(t)
+	ctx := context.Background()
+
+	company := mustCreateCompany(t, store, "MEMRL")
+	member := mustCreateMember(t, store, company.ID, "MRL-M")
+	mustCreateIdentityUser(t, admin, "rl-first")
+	mustCreateIdentityUser(t, admin, "rl-second")
+	checker := &fakeIdentityChecker{exists: map[string]bool{"rl-first": true, "rl-second": true}}
+
+	first, err := store.LinkUser(ctx, "tester", checker, member.ID, "rl-first")
+	if err != nil {
+		t.Fatalf("first link: %v", err)
+	}
+	if _, err := store.LinkUser(ctx, "tester", checker, member.ID, "rl-second"); !errors.Is(err, ErrMemberAlreadyLinked) {
+		t.Fatalf("link to another user = %v, want ErrMemberAlreadyLinked", err)
+	}
+	if got, err := store.GetMember(ctx, member.ID); err != nil || got.UserID == nil || *got.UserID != *first.UserID {
+		t.Fatalf("member after the refused link = %+v, %v; want still the first user", got, err)
+	}
+	if got := mappedUsers(t, admin, member.ID); !slices.Equal(got, []string{"rl-first"}) {
+		t.Fatalf("mapped_user after the refused link = %v, want [rl-first]", got)
+	}
+	if _, err := store.LinkUser(ctx, "tester", checker, member.ID, "rl-first"); err != nil {
+		t.Fatalf("link the same user again: %v", err)
+	}
+	if _, err := store.UnlinkUser(ctx, "tester", member.ID); err != nil {
+		t.Fatalf("unlink: %v", err)
+	}
+	if _, err := store.LinkUser(ctx, "tester", checker, member.ID, "rl-second"); err != nil {
+		t.Fatalf("link after unlink: %v", err)
+	}
+	if got := mappedUsers(t, admin, member.ID); !slices.Equal(got, []string{"rl-second"}) {
+		t.Fatalf("mapped_user after unlink and link = %v, want [rl-second]", got)
+	}
+}
+
+// TestMember_LinkUser_ConcurrentLinks: two administrators link different users to one unlinked
+// member at once; exactly one wins and only that user holds the member's tuple.
+func TestMember_LinkUser_ConcurrentLinks(t *testing.T) {
+	admin := adminPool(t)
+	resetOrgFixtures(t, admin)
+	store := newTestStore(t)
+	ctx := context.Background()
+
+	company := mustCreateCompany(t, store, "MEMRC")
+	subs := []string{"rc-first", "rc-second"}
+	checker := &fakeIdentityChecker{exists: map[string]bool{"rc-first": true, "rc-second": true}}
+	for _, sub := range subs {
+		mustCreateIdentityUser(t, admin, sub)
+	}
+	for round := range 10 {
+		member := mustCreateMember(t, store, company.ID, fmt.Sprintf("MRC-%d", round))
+		errs := make([]error, len(subs))
+		var wg sync.WaitGroup
+		for i, sub := range subs {
+			wg.Go(func() { _, errs[i] = store.LinkUser(ctx, "tester", checker, member.ID, sub) })
+		}
+		wg.Wait()
+		winner := slices.Index(errs, nil)
+		if winner < 0 || !errors.Is(errs[1-winner], ErrMemberAlreadyLinked) {
+			t.Fatalf("round %d: errors = %v, want one success and one ErrMemberAlreadyLinked", round, errs)
+		}
+		if got := mappedUsers(t, admin, member.ID); !slices.Equal(got, []string{subs[winner]}) {
+			t.Fatalf("round %d: mapped_user = %v, want only %s", round, got, subs[winner])
+		}
+		if _, err := store.UnlinkUser(ctx, "tester", member.ID); err != nil {
+			t.Fatalf("round %d: unlink: %v", round, err)
+		}
 	}
 }
 
