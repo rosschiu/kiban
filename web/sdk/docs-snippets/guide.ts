@@ -57,6 +57,13 @@ export function apiClient(session: Session, fetchFn?: typeof fetch): ApiClient {
   });
 }
 
+// "Calls to your own backend"
+export async function freshAccessToken(session: Session): Promise<string | null> {
+  const tokens = session.getTokens();
+  if (tokens && tokens.expiresAt - Date.now() < 30_000) await session.refresh();
+  return session.getAccessToken();
+}
+
 // "The clients": summary for the first company, then a batch object check
 export async function visibleDocuments(api: ApiClient): Promise<string[]> {
   const effectiveAccess = createEffectiveAccessClient(api);
