@@ -242,6 +242,30 @@ func (c *kcMasterClient) updateProtocolMapper(ctx context.Context, clientInterna
 	return err
 }
 
+// --- client scopes ---
+
+type kcClientScopeRep struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func (c *kcMasterClient) clientScopes(ctx context.Context) ([]kcClientScopeRep, error) {
+	var reps []kcClientScopeRep
+	_, err := c.do(ctx, http.MethodGet, "/client-scopes", nil, &reps)
+	return reps, err
+}
+
+func (c *kcMasterClient) defaultClientScopes(ctx context.Context, clientInternalID string) ([]kcClientScopeRep, error) {
+	var reps []kcClientScopeRep
+	_, err := c.do(ctx, http.MethodGet, "/clients/"+clientInternalID+"/default-client-scopes", nil, &reps)
+	return reps, err
+}
+
+func (c *kcMasterClient) addDefaultClientScope(ctx context.Context, clientInternalID, scopeID string) error {
+	_, err := c.do(ctx, http.MethodPut, "/clients/"+clientInternalID+"/default-client-scopes/"+scopeID, nil, nil)
+	return err
+}
+
 // --- realm ---
 
 func (c *kcMasterClient) getRealm(ctx context.Context) (map[string]any, error) {

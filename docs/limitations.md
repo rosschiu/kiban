@@ -32,7 +32,7 @@ nothing here is promised for a date. The [roadmap](roadmap.md) lists what is pla
   identity reads `user_entity.enabled` from Keycloak's database and asserts that table and
   column at start-up; a Keycloak release that renames them makes identity fall back to the
   admin REST API with a warning, not fail. The read is tested against the Keycloak release
-  Kiban embeds (26.6, pinned by digest in `infra/keycloak-build/Dockerfile`), not against
+  Kiban embeds (26.8, pinned by digest in `infra/keycloak-build/Dockerfile`), not against
   other releases. Other identity providers are not supported as a state source yet; Keycloak
   is the embedded one.
 - **A service credential is created at bootstrap, not at runtime.** `KIBAN_SERVICE_CLIENTS`

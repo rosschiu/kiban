@@ -22,6 +22,7 @@ const (
 	builtinDirectGrantAlias = "direct grant"          // Keycloak's built-in flow the kiban one is copied from
 	mfaAuthenticatorID      = "kiban-local-mfa-setup" // KibanLocalMfaSetupAuthenticatorFactory.PROVIDER_ID
 	audienceMapperName      = "kiban-api-audience"
+	adminAPIScopeName       = "kc-admin-api" // Keycloak 26.8+'s built-in client scope for the admin REST API
 
 	// postLogoutRedirectURIsAttrKey is KC 26's separate client attribute governing RP-initiated
 	// logout's post_logout_redirect_uri validation — distinct from `redirectUris`, which only
@@ -152,6 +153,15 @@ func (RealmStep) Run(ctx context.Context, deps *Deps) (Outcome, string, error) {
 		return OutcomeFailed, strings.Join(details, "; "), err
 	}
 	details = append(details, roleDetail)
+
+	// 5b. Identity service client: Keycloak 26.8+ refuses an admin REST token without the
+	// kc-admin-api scope. Earlier 26 releases have neither the scope nor the check.
+	scopeDetail, scopeChanged, err := reconcileAdminAPIScope(ctx, kc)
+	if err != nil {
+		return OutcomeFailed, strings.Join(details, "; "), fmt.Errorf("realm: %s scope: %w", adminAPIScopeName, err)
+	}
+	applied = applied || scopeChanged
+	details = append(details, scopeDetail)
 
 	// 6. Per-service client secrets to the shared volume (0600).
 	secretDetail, secretApplied, err := writeServiceSecrets(ctx, kc, deps)
@@ -791,6 +801,46 @@ func verifyIdentityServiceRolesExact(ctx context.Context, kc *kcMasterClient) (s
 		return "", fmt.Errorf("add missing realm-management roles %v: %w", missing, err)
 	}
 	return fmt.Sprintf("identity service roles: repaired (added %v, now exactly %v)", missing, identityServiceRoles), nil
+}
+
+// reconcileAdminAPIScope makes kc-admin-api a default client scope of the identity service
+// client, so its client-credentials token is accepted by the admin REST API of Keycloak 26.8 and
+// later. A realm that does not have the scope (Keycloak before 26.8) needs nothing.
+func reconcileAdminAPIScope(ctx context.Context, kc *kcMasterClient) (string, bool, error) {
+	scopes, err := kc.clientScopes(ctx)
+	if err != nil {
+		return "", false, fmt.Errorf("list client scopes: %w", err)
+	}
+	scopeID := ""
+	for _, s := range scopes {
+		if s.Name == adminAPIScopeName {
+			scopeID = s.ID
+		}
+	}
+	if scopeID == "" {
+		return fmt.Sprintf("%s scope: not needed (this Keycloak has none)", adminAPIScopeName), false, nil
+	}
+
+	svcClient, found, err := kc.findClientByClientID(ctx, identityServiceClientID)
+	if err != nil {
+		return "", false, fmt.Errorf("find client %s: %w", identityServiceClientID, err)
+	}
+	if !found {
+		return "", false, fmt.Errorf("client %s not found (expected from realm import)", identityServiceClientID)
+	}
+	assigned, err := kc.defaultClientScopes(ctx, svcClient.ID)
+	if err != nil {
+		return "", false, fmt.Errorf("list default scopes of %s: %w", identityServiceClientID, err)
+	}
+	for _, s := range assigned {
+		if s.ID == scopeID {
+			return fmt.Sprintf("%s scope: converged", adminAPIScopeName), false, nil
+		}
+	}
+	if err := kc.addDefaultClientScope(ctx, svcClient.ID, scopeID); err != nil {
+		return "", false, fmt.Errorf("add to %s: %w", identityServiceClientID, err)
+	}
+	return fmt.Sprintf("%s scope: applied", adminAPIScopeName), true, nil
 }
 
 // writeServiceSecrets writes the identity client's secret to SecretsDir as a 0600 file.

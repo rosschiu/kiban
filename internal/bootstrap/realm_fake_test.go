@@ -1250,15 +1250,18 @@ type runStepFakeConfig struct {
 
 	rolesLookupStatus int // non-zero: GET clients?clientId=kiban-identity-service fails (surfaces as verifyIdentityServiceRolesExact's error)
 
+	adminScopeMissing      bool // Keycloak 26.8+: the scope exists but identity's client lacks it (forces a PUT, applied)
+	adminScopeLookupStatus int  // non-zero: GET client-scopes fails
+
 	secretsClientLookupStatus int // non-zero: GET clients?clientId=kiban-identity-service fails during writeServiceSecrets
 }
 
 func realmStepFakeServer(t *testing.T, cfg runStepFakeConfig) *httptest.Server {
 	t.Helper()
 	redirects, origins := frontendOrigins("", nil)
-	// Run() looks up kiban-identity-service TWICE (once in verifyIdentityServiceRolesExact, once
-	// again in writeServiceSecrets) — a call counter lets the "secrets" error case fail only the
-	// SECOND lookup while the first (step 5) still succeeds normally.
+	// Run() looks up kiban-identity-service THREE times (verifyIdentityServiceRolesExact,
+	// reconcileAdminAPIScope, writeServiceSecrets) — a call counter lets the "secrets" error case
+	// fail only the LAST lookup while the earlier ones still succeed normally.
 	identityServiceLookupCalls := 0
 	// Direct-grant flow repair progress (directGrantFlowMissing): each admin call the repair makes
 	// flips the fake's state so the next read reflects it.
@@ -1322,7 +1325,7 @@ func realmStepFakeServer(t *testing.T, cfg runStepFakeConfig) *httptest.Server {
 					w.WriteHeader(cfg.rolesLookupStatus)
 					return
 				}
-				if identityServiceLookupCalls == 2 && cfg.secretsClientLookupStatus != 0 {
+				if identityServiceLookupCalls == 3 && cfg.secretsClientLookupStatus != 0 {
 					w.WriteHeader(cfg.secretsClientLookupStatus)
 					return
 				}
@@ -1445,6 +1448,20 @@ func realmStepFakeServer(t *testing.T, cfg runStepFakeConfig) *httptest.Server {
 		case r.URL.Path == "/admin/realms/kiban/users/user-id/role-mappings/clients/rm-id":
 			writeJSON(w, exactIdentityServiceRoleReps())
 
+		// 5b. kc-admin-api default scope on the identity service client.
+		case r.URL.Path == "/admin/realms/kiban/client-scopes" && r.Method == http.MethodGet:
+			if cfg.adminScopeLookupStatus != 0 {
+				w.WriteHeader(cfg.adminScopeLookupStatus)
+				return
+			}
+			writeJSON(w, []kcClientScopeRep{{ID: "scope-id", Name: adminAPIScopeName}})
+		case r.URL.Path == "/admin/realms/kiban/clients/svc-id/default-client-scopes" && r.Method == http.MethodGet:
+			if cfg.adminScopeMissing {
+				writeJSON(w, []kcClientScopeRep{})
+				return
+			}
+			writeJSON(w, []kcClientScopeRep{{ID: "scope-id", Name: adminAPIScopeName}})
+
 		// 6. Secrets.
 		case r.URL.Path == "/admin/realms/kiban/clients/svc-id/client-secret" && r.Method == http.MethodGet:
 			writeJSON(w, map[string]string{"value": "the-secret"})
@@ -1516,6 +1533,7 @@ func TestRealmStep_Run_FullyApplied(t *testing.T) {
 		mapperNeedsRepair:      true,
 		userProfileNeedsRepair: true,
 		directGrantFlowMissing: true,
+		adminScopeMissing:      true,
 	})
 	outcome, detail, err := RealmStep{}.Run(context.Background(), deps)
 	if err != nil {
@@ -1524,7 +1542,7 @@ func TestRealmStep_Run_FullyApplied(t *testing.T) {
 	if outcome != OutcomeApplied {
 		t.Fatalf("outcome = %s, want applied: %s", outcome, detail)
 	}
-	for _, want := range []string{"settings: applied", "client " + apiClientID + ": applied", "client " + frontendClientID + ": applied", "audience mapper: applied", "direct-grant MFA flow: applied", "user-profile MFA attributes: applied"} {
+	for _, want := range []string{"settings: applied", "client " + apiClientID + ": applied", "client " + frontendClientID + ": applied", "audience mapper: applied", "direct-grant MFA flow: applied", "user-profile MFA attributes: applied", adminAPIScopeName + " scope: applied"} {
 		if !containsAll(detail, want) {
 			t.Errorf("detail = %q, want it to contain %q", detail, want)
 		}
@@ -1543,6 +1561,7 @@ func TestRealmStep_Run_ErrorPropagation(t *testing.T) {
 		{"audience mapper", runStepFakeConfig{mapperLookupStatus: http.StatusInternalServerError}, "realm: audience mapper:"},
 		{"MFA flow wiring", runStepFakeConfig{mfaFlowExecutionsStatus: http.StatusInternalServerError}, "realm: MFA flow wiring:"},
 		{"identity service roles", runStepFakeConfig{rolesLookupStatus: http.StatusInternalServerError}, "find client " + identityServiceClientID},
+		{"admin API scope", runStepFakeConfig{adminScopeLookupStatus: http.StatusInternalServerError}, "realm: " + adminAPIScopeName + " scope:"},
 		{"secrets", runStepFakeConfig{secretsClientLookupStatus: http.StatusInternalServerError}, "realm: secrets:"},
 		{"service client", runStepFakeConfig{serviceClients: []string{"w"}, serviceClientLookupStatus: http.StatusInternalServerError}, "realm: service client w:"},
 		{"service client mapper", runStepFakeConfig{serviceClients: []string{"w"}, serviceMapperLookupStatus: http.StatusInternalServerError}, "realm: service client w audience mapper:"},
