@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+# The live tests of everything that talks to Keycloak, once per release on the support list in
+# docs/operating.md ("Supported Keycloak releases"). tools/dev's TestKeycloakSupportList keeps this
+# matrix, that table and the embedded release the same; `make pin-images` refreshes the digests.
+# Run one entry locally: KEYCLOAK_IMAGE=<image> make test-stack-up && make test-keycloak
+name: Keycloak support
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/keycloak-support.yml"
+      - "infra/compose*.yaml"
+      - "infra/keycloak-build/**"
+      - "cmd/bootstrap/**"
+      - "internal/bootstrap/**"
+      - "internal/identity/**"
+  schedule:
+    - cron: "47 6 * * 1" # Mondays 06:47 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keycloak-support-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live:
+    name: live tests (Keycloak ${{ matrix.release }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - release: "26.8"
+            image: quay.io/keycloak/keycloak:26.8.4@sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17
+          - release: "26.7"
+            image: quay.io/keycloak/keycloak:26.7.5@sha256:37dbaf6f0722c9ec246335f36e1ef8b2e6cb960f7c27e0d8c615121a3d475a85
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make setup
+      - name: make test-stack-up
+        env:
+          KEYCLOAK_IMAGE: ${{ matrix.image }}
+        run: make test-stack-up
+      - run: make test-keycloak
+      - name: docker compose logs (debug aid, only on failure)
+        if: failure()
+        run: docker compose -p kiban-test --env-file .env.test -f infra/compose.yaml -f infra/compose.test.yaml --project-directory infra logs --tail 200
