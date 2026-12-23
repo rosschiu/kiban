@@ -6,7 +6,7 @@ WORKDIR /workspace
 COPY authenticator/ ./
 RUN mvn -q -f pom.xml package
 
-FROM quay.io/keycloak/keycloak:26.6.1@sha256:dea26401d06341095cc4ea9d66896200b55de5ca1daa1d2fcbe58493afa6e0ad
+FROM quay.io/keycloak/keycloak:26.8.4@sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17
 
 COPY --from=authenticator-builder /workspace/target/kiban-authenticator-*.jar /opt/keycloak/providers/
 # --chown: the container runs as the non-root `keycloak` user (uid 1000, gid 0) and

@@ -193,6 +193,11 @@ restore that removes users (see limitations: provisioning cache).
 Rollback is a restore of the backup and a redeploy of the previous tag, never a downward
 migration.
 
+Kiban 0.2.1 moves the embedded Keycloak from 26.6.1 to 26.8.4. Keycloak changes its own database
+on the first start, which can take several minutes and cannot be undone in place: going back
+means restoring the `keycloak` dump from step 1. `bootstrap` then gives the identity service's
+client the `kc-admin-api` scope, which Keycloak 26.8 and later require on admin REST calls.
+
 A stack created before the database roles change (the `kiban` owner role, `KIBAN_DB_PASSWORD`,
 `KC_DB_PASSWORD`) cannot be upgraded in place: recreate it (`make dev-clean && make dev`) or dump
 and restore into a fresh cluster.
