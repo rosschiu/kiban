@@ -459,7 +459,10 @@ func TestHTTP_FullSharingJourney(t *testing.T) {
 		t.Fatalf("upgrade share: expected 201, got %d: %s", upgradeRec.Code, upgradeRec.Body.String())
 	}
 
-	// 6. Bob can now edit.
+	// 6. Bob can now edit; a body left out is refused, never erased.
+	if rec := f.do(t, http.MethodPut, "/api/docs/v1/companies/"+companyID+"/documents/"+doc.ID, bobBearer, `{"title":"Runbook v2"}`); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"field":"body"`) {
+		t.Fatalf("put without body: %d %s, want 400 naming body", rec.Code, rec.Body.String())
+	}
 	putRec2 := f.do(t, http.MethodPut, "/api/docs/v1/companies/"+companyID+"/documents/"+doc.ID, bobBearer, `{"title":"Runbook v2","body":"bob's edit"}`)
 	if putRec2.Code != http.StatusOK {
 		t.Fatalf("bob editor put: expected 200, got %d: %s", putRec2.Code, putRec2.Body.String())

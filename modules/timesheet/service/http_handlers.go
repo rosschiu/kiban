@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/rosschiu/kiban/internal/errenv"
+	"github.com/rosschiu/kiban/internal/httpx"
 	"github.com/rosschiu/kiban/modulekit"
 )
 
@@ -55,7 +56,7 @@ func (svc *Service) handleUpdateConfig(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 	var req updateConfigRequest
-	if !modulekit.DecodeJSON(w, r, &req) {
+	if !httpx.DecodePut(w, r, &req) {
 		return
 	}
 	c, err := svc.Store.UpdateConfig(r.Context(), rc.Subject, companyID, Config{
@@ -116,7 +117,7 @@ func (svc *Service) handleUpdateProject(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	var req createProjectRequest
-	if !modulekit.DecodeJSON(w, r, &req) {
+	if !httpx.DecodePut(w, r, &req) {
 		return
 	}
 	p, err := svc.Store.UpdateProject(r.Context(), rc.Subject, companyID, projectID, req.Code, req.Name, req.Status)

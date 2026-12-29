@@ -155,7 +155,7 @@ func TestHTTP_AdminUpdatePosition_RetitleAndMove(t *testing.T) {
 	unit := mustCreateUnit(t, store, "business_unit", company.ID, "ADM7-BU")
 	position := mustCreatePosition(t, store, company.ID, company.ID, "CFO")
 
-	rec := doJSON(t, f, "PUT", "/internal/org/admin/positions/"+position.ID.String(), `{"title":"CFO (interim)"}`)
+	rec := doJSON(t, f, "PUT", "/internal/org/admin/positions/"+position.ID.String(), `{"title":"CFO (interim)","orgUnitId":"`+company.ID.String()+`"}`)
 	if rec.Code != 200 {
 		t.Fatalf("retitle: status = %d, want 200, body=%s", rec.Code, rec.Body.String())
 	}
@@ -163,7 +163,7 @@ func TestHTTP_AdminUpdatePosition_RetitleAndMove(t *testing.T) {
 	if data["title"] != "CFO (interim)" || data["orgUnitId"] != company.ID.String() {
 		t.Fatalf("after retitle = %v, want new title and unchanged org unit", data)
 	}
-	rec = doJSON(t, f, "PUT", "/internal/org/admin/positions/"+position.ID.String(), `{"orgUnitId":"`+unit.ID.String()+`"}`)
+	rec = doJSON(t, f, "PUT", "/internal/org/admin/positions/"+position.ID.String(), `{"title":"CFO (interim)","orgUnitId":"`+unit.ID.String()+`"}`)
 	if rec.Code != 200 {
 		t.Fatalf("move: status = %d, want 200, body=%s", rec.Code, rec.Body.String())
 	}
@@ -181,7 +181,7 @@ func TestHTTP_AdminUpdatePosition_OtherCompanyUnit_Rejected422(t *testing.T) {
 	foreign := mustCreateUnit(t, store, "business_unit", other.ID, "ADM8B-BU")
 	position := mustCreatePosition(t, store, company.ID, company.ID, "CFO")
 
-	rec := doJSON(t, f, "PUT", "/internal/org/admin/positions/"+position.ID.String(), `{"orgUnitId":"`+foreign.ID.String()+`"}`)
+	rec := doJSON(t, f, "PUT", "/internal/org/admin/positions/"+position.ID.String(), `{"title":"CFO","orgUnitId":"`+foreign.ID.String()+`"}`)
 	if rec.Code != 422 {
 		t.Fatalf("status = %d, want 422 for another company's unit, body=%s", rec.Code, rec.Body.String())
 	}

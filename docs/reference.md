@@ -44,6 +44,10 @@ Every route family, in one place. Everything under `/api/` needs a bearer unless
 | `/auth/*`, `/realms/*`, `/resources/*` | Keycloak, without a bearer; `/auth/admin*` and the master realm answer `404` | Browser login |
 | `/` | The sample shell | |
 
+Every `PUT` replaces the whole resource. A missing field is a `400 VALIDATION_ERROR` naming it in
+`details.field`, never a default; the one optional field is `method` in a second-factor policy
+with `required: false`.
+
 Companies, org units and members are created through `/api/org/admin/*`; see
 [Integrate your app](integrate.md#administration).
 

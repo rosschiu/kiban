@@ -122,7 +122,7 @@ func TestLive_CompanyAdministrator(t *testing.T) {
 		t.Fatalf("Carol creates a member: %d %v", st, env)
 	}
 	dave := id(env)
-	if st, _ = call(t, http.MethodPut, "/api/org/admin/members/"+dave, carolBearer, map[string]any{"displayName": "Dave B"}); st != http.StatusOK {
+	if st, _ = call(t, http.MethodPut, "/api/org/admin/members/"+dave, carolBearer, map[string]any{"displayName": "Dave B", "email": "", "isActive": true, "isGuest": false}); st != http.StatusOK {
 		t.Fatalf("Carol updates a member: %d", st)
 	}
 	if st, _ = call(t, http.MethodGet, "/api/org/admin/members?companyId="+mine, carolBearer, nil); st != http.StatusOK {
@@ -155,7 +155,7 @@ func TestLive_CompanyAdministrator(t *testing.T) {
 	if got, _ := data(env)["orgUnitId"].(string); got != mine || data(env)["title"] != "CFO (interim)" {
 		t.Fatalf("position after update = %v, want title CFO (interim) on the company root", data(env))
 	}
-	if st, env = call(t, http.MethodPut, "/api/org/admin/positions/"+position, carolBearer, map[string]any{"orgUnitId": otherFinance}); st != http.StatusUnprocessableEntity {
+	if st, env = call(t, http.MethodPut, "/api/org/admin/positions/"+position, carolBearer, map[string]any{"title": "CFO (interim)", "orgUnitId": otherFinance}); st != http.StatusUnprocessableEntity {
 		t.Fatalf("move to another company's unit = %d %v, want 422", st, env)
 	}
 	st, env = call(t, http.MethodPost, "/api/org/admin/positions/"+position+"/assignments", carolBearer, map[string]any{"memberId": dave})
@@ -220,11 +220,26 @@ func TestLive_CompanyAdministrator(t *testing.T) {
 			t.Fatalf("guest reads the %s directory: %d, want 403", dir, st)
 		}
 	}
-	if st, env = call(t, http.MethodPut, "/api/org/admin/members/"+gus, carolBearer, map[string]any{"displayName": "Gus", "isGuest": false}); st != http.StatusOK || data(env)["isGuest"] != false {
+	if st, env = call(t, http.MethodPut, "/api/org/admin/members/"+gus, carolBearer, map[string]any{"displayName": "Gus", "email": "", "isActive": true, "isGuest": false}); st != http.StatusOK || data(env)["isGuest"] != false {
 		t.Fatalf("Carol clears the guest flag: %d %v", st, env)
 	}
 	if st, _ = call(t, http.MethodGet, "/api/org/companies/"+mine+"/members", gusBearer, nil); st != http.StatusOK {
 		t.Fatalf("former guest reads the member directory: %d, want 200", st)
+	}
+	// Deactivated, Gus is out; a rename that omits isActive is refused and does not let him back in.
+	gusPath := "/api/org/admin/members/" + gus
+	if st, env = call(t, http.MethodPut, gusPath, carolBearer, map[string]any{"displayName": "Gus", "email": "", "isActive": false, "isGuest": false}); st != http.StatusOK {
+		t.Fatalf("Carol deactivates Gus: %d %v", st, env)
+	}
+	st, env = call(t, http.MethodPut, gusPath, carolBearer, map[string]any{"displayName": "Gus B", "email": "", "isGuest": false})
+	if errObj, _ := env["error"].(map[string]any); st != http.StatusBadRequest || errObj["code"] != "VALIDATION_ERROR" {
+		t.Fatalf("rename without isActive: %d %v, want 400 VALIDATION_ERROR", st, env)
+	}
+	if st, _ = call(t, http.MethodGet, "/api/org/companies/"+mine+"/members", gusBearer, nil); st != http.StatusForbidden {
+		t.Fatalf("deactivated Gus after the refused rename: %d, want 403", st)
+	}
+	if st, env = call(t, http.MethodPut, gusPath, carolBearer, map[string]any{"displayName": "Gus", "email": "", "isActive": true, "isGuest": false}); st != http.StatusOK {
+		t.Fatalf("Carol re-activates Gus: %d %v", st, env)
 	}
 	// Gus's member cannot be re-pointed at another login: 409, Gus keeps his access and Hal gets
 	// none. Unlinking first hands the member over, and Gus is out.
@@ -312,7 +327,7 @@ func TestLive_CompanyAdministrator(t *testing.T) {
 			t.Errorf("%s = %d %v, want 403", c.name, st, env)
 		}
 	}
-	if st, _ := call(t, http.MethodPut, "/api/org/admin/members/00000000-0000-0000-0000-000000000000", carolBearer, map[string]any{"displayName": "x"}); st != http.StatusNotFound {
+	if st, _ := call(t, http.MethodPut, "/api/org/admin/members/00000000-0000-0000-0000-000000000000", carolBearer, map[string]any{"displayName": "x", "email": "", "isActive": true, "isGuest": false}); st != http.StatusNotFound {
 		t.Errorf("unknown member = %d, want 404", st)
 	}
 

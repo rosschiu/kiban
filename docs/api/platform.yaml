@@ -1072,12 +1072,14 @@ paths:
           application/json:
             schema:
               type: object
+              description: The whole resource; a missing field is a 400 VALIDATION_ERROR naming it.
+              required: [title, orgUnitId]
               properties:
                 title: { type: string }
                 orgUnitId:
                   type: string
                   format: uuid
-                  description: An org unit under the position's company; absent, unchanged.
+                  description: An org unit under the position's company.
       responses:
         "200":
           description: Updated
@@ -1660,11 +1662,13 @@ components:
         isGuest: { type: boolean, default: false }
     OrgMemberUpdateRequest:
       type: object
+      description: The whole resource; a missing field is a 400 VALIDATION_ERROR naming it.
+      required: [displayName, email, isActive, isGuest]
       properties:
         displayName: { type: string }
         email: { type: string }
         isActive: { type: boolean }
-        isGuest: { type: boolean, description: "Absent keeps the current value" }
+        isGuest: { type: boolean }
     OrgPosition:
       type: object
       properties:

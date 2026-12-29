@@ -783,6 +783,11 @@ A member has one login at a time. Linking the login it already has succeeds agai
 job can repeat the call; linking a different one answers `409 CONFLICT` and changes nothing. To
 hand a member to another login, unlink first (the old login loses the access), then link.
 
+A `PUT` replaces the whole resource: read it, change what you need, send every field back. For a
+member that is `displayName`, `email`, `isActive` and `isGuest`. A missing field answers
+`400 VALIDATION_ERROR` with its name in `details.field` and changes nothing, so a rename never
+re-activates a member.
+
 ## REST-only track
 
 ### What you can and cannot do

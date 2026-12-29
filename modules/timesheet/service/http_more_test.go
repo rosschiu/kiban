@@ -83,6 +83,13 @@ func TestHTTP_Config_GetDefaultsThenUpdate(t *testing.T) {
 	if got.Data.AllowedPreviousWeeks != 8 || got.Data.EnforceBillableWithinActual {
 		t.Fatalf("updated = %+v", got.Data)
 	}
+
+	// a missing setting is refused, never reset to zero.
+	rec = f.do(t, http.MethodPut, "/api/timesheet/v1/companies/"+companyID+"/config", tok,
+		`{"enforceBillableWithinActual":false,"allowBillableAboveEightHours":true,"allowedPreviousWeeks":8}`, nil)
+	if e := decodeErr(t, rec); rec.Code != http.StatusBadRequest || e.Error.Code != "VALIDATION_ERROR" || e.Error.Details["field"] != "allowedFutureWeeks" {
+		t.Fatalf("config without allowedFutureWeeks = %d %+v, want 400 VALIDATION_ERROR naming it", rec.Code, e.Error)
+	}
 }
 
 // TestHTTP_Config_Update_ValidationError covers writeStoreError's *ValidationError branch via the
@@ -95,7 +102,7 @@ func TestHTTP_Config_Update_ValidationError(t *testing.T) {
 	tok := f.token(t, adminSub)
 
 	rec := f.do(t, http.MethodPut, "/api/timesheet/v1/companies/"+companyID+"/config", tok,
-		`{"allowedPreviousWeeks":-1,"allowedFutureWeeks":0}`, nil)
+		`{"enforceBillableWithinActual":true,"allowBillableAboveEightHours":false,"allowedPreviousWeeks":-1,"allowedFutureWeeks":0}`, nil)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("expected 422, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -154,14 +161,20 @@ func TestHTTP_Projects_ListUpdate_NotFoundAndConflict(t *testing.T) {
 		t.Fatalf("updated = %+v", updated.Data)
 	}
 
+	// a rename without status is refused: it would re-activate the inactive project.
+	rec = f.do(t, http.MethodPut, "/api/timesheet/v1/companies/"+companyID+"/projects/"+p1.Data.ID, tok, `{"code":"P1","name":"Renamed again"}`, nil)
+	if e := decodeErr(t, rec); rec.Code != http.StatusBadRequest || e.Error.Code != "VALIDATION_ERROR" || e.Error.Details["field"] != "status" {
+		t.Fatalf("update without status = %d %+v, want 400 VALIDATION_ERROR naming it", rec.Code, e.Error)
+	}
+
 	// update unknown project id -> 404 (ErrProjectNotFound via pgx.ErrNoRows).
-	rec = f.do(t, http.MethodPut, "/api/timesheet/v1/companies/"+companyID+"/projects/"+uuid.New().String(), tok, `{"code":"PX","name":"Ghost"}`, nil)
+	rec = f.do(t, http.MethodPut, "/api/timesheet/v1/companies/"+companyID+"/projects/"+uuid.New().String(), tok, `{"code":"PX","name":"Ghost","status":"active"}`, nil)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("update unknown project: expected 404, got %d: %s", rec.Code, rec.Body.String())
 	}
 
 	// update P1's code to collide with P2's code -> 409 conflict.
-	rec = f.do(t, http.MethodPut, "/api/timesheet/v1/companies/"+companyID+"/projects/"+p1.Data.ID, tok, `{"code":"P2","name":"Collide"}`, nil)
+	rec = f.do(t, http.MethodPut, "/api/timesheet/v1/companies/"+companyID+"/projects/"+p1.Data.ID, tok, `{"code":"P2","name":"Collide","status":"active"}`, nil)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("colliding update: expected 409, got %d: %s", rec.Code, rec.Body.String())
 	}

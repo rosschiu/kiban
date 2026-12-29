@@ -335,6 +335,15 @@ func (svc *Service) handleGetUnit(w http.ResponseWriter, r *http.Request) {
 	errenv.WriteData(w, http.StatusOK, unitView(unit))
 }
 
+// updateUnitRequest is the PUT body: every field is mandatory (httpx.DecodePut); parentId is null
+// for a company. typeKey is immutable after creation.
+type updateUnitRequest struct {
+	ParentID *string `json:"parentId"`
+	Code     string  `json:"code"`
+	Name     string  `json:"name"`
+	IsActive bool    `json:"isActive"`
+}
+
 func (svc *Service) handleUpdateUnit(w http.ResponseWriter, r *http.Request) {
 	id, ok := parsePathUUID(w, r, "id")
 	if !ok {
@@ -344,19 +353,15 @@ func (svc *Service) handleUpdateUnit(w http.ResponseWriter, r *http.Request) {
 	if !svc.authorize(w, r, authCtx, "org.unit.update", "org_unit:"+id.String()) {
 		return
 	}
-	var req unitRequest
-	if !decodeJSON(w, r, &req) {
+	var req updateUnitRequest
+	if !httpx.DecodePut(w, r, &req) {
 		return
 	}
 	parentID, ok := parseOptionalUUID(w, req.ParentID, "parentId")
 	if !ok {
 		return
 	}
-	isActive := true
-	if req.IsActive != nil {
-		isActive = *req.IsActive
-	}
-	unit, err := svc.store.UpdateOrgUnit(r.Context(), actorFor(authCtx), id, parentID, req.Code, req.Name, isActive)
+	unit, err := svc.store.UpdateOrgUnit(r.Context(), actorFor(authCtx), id, parentID, req.Code, req.Name, req.IsActive)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -705,6 +710,15 @@ func (svc *Service) handleListMembers(w http.ResponseWriter, r *http.Request) {
 	errenv.WriteData(w, http.StatusOK, errenv.Page[map[string]any]{Items: views, Total: total, Page: page, PageSize: pageSize, TotalPages: totalPages})
 }
 
+// updateMemberRequest is the PUT body: every field is mandatory (httpx.DecodePut), so a rename
+// cannot re-activate a member. companyId and code are immutable after creation.
+type updateMemberRequest struct {
+	DisplayName string `json:"displayName"`
+	Email       string `json:"email"`
+	IsActive    bool   `json:"isActive"`
+	IsGuest     bool   `json:"isGuest"`
+}
+
 func (svc *Service) handleUpdateMember(w http.ResponseWriter, r *http.Request) {
 	id, ok := parsePathUUID(w, r, "id")
 	if !ok {
@@ -719,15 +733,11 @@ func (svc *Service) handleUpdateMember(w http.ResponseWriter, r *http.Request) {
 	if !svc.authorizeInCompany(w, r, authCtx, "org.member.update", "member:"+id.String(), existing.CompanyID) {
 		return
 	}
-	var req memberRequest
-	if !decodeJSON(w, r, &req) {
+	var req updateMemberRequest
+	if !httpx.DecodePut(w, r, &req) {
 		return
 	}
-	isActive := true
-	if req.IsActive != nil {
-		isActive = *req.IsActive
-	}
-	member, err := svc.store.UpdateMember(r.Context(), actorFor(authCtx), id, req.DisplayName, req.Email, isActive, req.IsGuest)
+	member, err := svc.store.UpdateMember(r.Context(), actorFor(authCtx), id, req.DisplayName, req.Email, req.IsActive, &req.IsGuest)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -998,14 +1008,14 @@ func (svc *Service) handleAdminCreatePosition(w http.ResponseWriter, r *http.Req
 	errenv.WriteData(w, http.StatusCreated, positionView(position))
 }
 
-// adminUpdatePositionRequest is handleAdminUpdatePosition's body: both fields optional, an absent
-// one keeps the current value. companyId and code are immutable after creation.
-type adminUpdatePositionRequest struct {
-	Title     *string `json:"title"`
-	OrgUnitID *string `json:"orgUnitId"`
+// updatePositionRequest is the PUT body of both position routes: every field is mandatory
+// (httpx.DecodePut). companyId and code are immutable after creation.
+type updatePositionRequest struct {
+	Title     string `json:"title"`
+	OrgUnitID string `json:"orgUnitId"`
 }
 
-// handleAdminUpdatePosition answers `PUT /internal/org/admin/positions/{id}` {title?,orgUnitId?}
+// handleAdminUpdatePosition answers `PUT /internal/org/admin/positions/{id}` {title,orgUnitId}
 // for the superadmin or an administrator of the position's company: retitle, or move the
 // position to another org unit under the same company (the store refuses any other unit with
 // 422). The company is read from the position, never from the caller.
@@ -1023,23 +1033,16 @@ func (svc *Service) handleAdminUpdatePosition(w http.ResponseWriter, r *http.Req
 	if !svc.authorizeInCompany(w, r, authCtx, "org.position.update", "position:"+id.String(), position.CompanyID) {
 		return
 	}
-	var req adminUpdatePositionRequest
-	if !decodeJSON(w, r, &req) {
+	var req updatePositionRequest
+	if !httpx.DecodePut(w, r, &req) {
 		return
 	}
-	title, orgUnitID := position.Title, position.OrgUnitID
-	if req.Title != nil {
-		title = *req.Title
+	orgUnitID, err := uuid.Parse(req.OrgUnitID)
+	if err != nil {
+		errenv.WriteError(w, http.StatusBadRequest, errenv.APIError{Code: errenv.CodeBadRequest, Message: "invalid orgUnitId", Details: map[string]string{"field": "orgUnitId"}})
+		return
 	}
-	if req.OrgUnitID != nil && *req.OrgUnitID != "" {
-		parsed, err := uuid.Parse(*req.OrgUnitID)
-		if err != nil {
-			errenv.WriteError(w, http.StatusBadRequest, errenv.APIError{Code: errenv.CodeBadRequest, Message: "invalid orgUnitId", Details: map[string]string{"field": "orgUnitId"}})
-			return
-		}
-		orgUnitID = parsed
-	}
-	updated, err := svc.store.UpdatePosition(r.Context(), actorFor(authCtx), id, title, orgUnitID)
+	updated, err := svc.store.UpdatePosition(r.Context(), actorFor(authCtx), id, req.Title, orgUnitID)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -1056,8 +1059,8 @@ func (svc *Service) handleUpdatePosition(w http.ResponseWriter, r *http.Request)
 	if !svc.authorize(w, r, authCtx, "org.position.update", "position:"+id.String()) {
 		return
 	}
-	var req positionRequest
-	if !decodeJSON(w, r, &req) {
+	var req updatePositionRequest
+	if !httpx.DecodePut(w, r, &req) {
 		return
 	}
 	orgUnitID, err := uuid.Parse(req.OrgUnitID)

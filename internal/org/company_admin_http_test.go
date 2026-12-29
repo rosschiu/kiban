@@ -47,17 +47,17 @@ func TestHTTP_CompanyAdministrator(t *testing.T) {
 	}
 	// Update/link/unlink resolve the member's company; an unknown member is 404, not a leak of
 	// the authorizer's answer.
-	if rec = doJSON(t, f, http.MethodPut, "/internal/org/members/"+memberID, `{"displayName":"Mine 2"}`); rec.Code != http.StatusOK {
+	if rec = doJSON(t, f, http.MethodPut, "/internal/org/members/"+memberID, `{"displayName":"Mine 2","email":"","isActive":true,"isGuest":false}`); rec.Code != http.StatusOK {
 		t.Fatalf("update own member: %d %s", rec.Code, rec.Body.String())
 	}
 	otherMember := mustCreateMember(t, f.svc.store, other.ID, "CA3")
-	if rec = doJSON(t, f, http.MethodPut, "/internal/org/members/"+otherMember.ID.String(), `{"displayName":"x"}`); rec.Code != http.StatusForbidden {
+	if rec = doJSON(t, f, http.MethodPut, "/internal/org/members/"+otherMember.ID.String(), `{"displayName":"x","email":"","isActive":true,"isGuest":false}`); rec.Code != http.StatusForbidden {
 		t.Fatalf("update another company's member: %d, want 403", rec.Code)
 	}
 	if rec = doJSON(t, f, http.MethodDelete, "/internal/org/members/"+otherMember.ID.String()+"/link-user", ""); rec.Code != http.StatusForbidden {
 		t.Fatalf("unlink another company's member: %d, want 403", rec.Code)
 	}
-	if rec = doJSON(t, f, http.MethodPut, "/internal/org/members/"+uuid.NewString(), `{"displayName":"x"}`); rec.Code != http.StatusNotFound {
+	if rec = doJSON(t, f, http.MethodPut, "/internal/org/members/"+uuid.NewString(), `{"displayName":"x","email":"","isActive":true,"isGuest":false}`); rec.Code != http.StatusNotFound {
 		t.Fatalf("update unknown member: %d, want 404", rec.Code)
 	}
 

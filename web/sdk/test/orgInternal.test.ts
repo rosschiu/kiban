@@ -75,7 +75,7 @@ describe("createInternalOrgClient", () => {
     const fetchFn = vi.fn().mockResolvedValue(jsonResponse(200, { data: unit }));
     const client = createInternalOrgClient(createApiClient({ baseUrl: "https://gateway.test", fetchFn }));
 
-    const result = await client.updateUnit("u1", { typeKey: "company", code: "ACME2", name: "Acme Two" });
+    const result = await client.updateUnit("u1", { parentId: null, code: "ACME2", name: "Acme Two", isActive: true });
 
     expect(result).toEqual(unit);
     const [url, init] = fetchFn.mock.calls[0] as [string, RequestInit];
@@ -149,7 +149,7 @@ describe("createInternalOrgClient", () => {
     const fetchFn = vi.fn().mockResolvedValue(jsonResponse(200, { data: member }));
     const client = createInternalOrgClient(createApiClient({ baseUrl: "https://gateway.test", fetchFn }));
 
-    const result = await client.updateMember("m1", { code: "M1", displayName: "Jane Doe", email: "jane@example.test" });
+    const result = await client.updateMember("m1", { displayName: "Jane Doe", email: "jane@example.test", isActive: true, isGuest: false });
 
     expect(result).toEqual(member);
     const [url, init] = fetchFn.mock.calls[0] as [string, RequestInit];
