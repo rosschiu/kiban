@@ -120,6 +120,52 @@ func TestLive_ObjectCheck_AllowAndDeny(t *testing.T) {
 	}
 }
 
+// --- Live proof: with org stopped, batch-can fails like can: 503, not a 200 of refusals. ---
+
+func TestLive_BatchCan_DependencyStopped(t *testing.T) {
+	const moduleKey, sub = "live-batch-mod", "live-batch-admin"
+	svc, issuer, pool := buildHTTPService(t, map[string][]string{sub: nil}, map[string]bool{moduleKey: true}, nil, nil, false)
+
+	orgStore := org.NewStore(orgTestPool(t), mustAuditWriter(t, "audit.org__events"))
+	orgSvc := org.NewService(orgStore, noopIdentityChecker{}, org.NewDenyAllAuthorizer(), mustAuditWriter(t, "audit.org__events"))
+	orgSrv := httptest.NewServer(orgSvc.Routes())
+	t.Cleanup(orgSrv.Close)
+	svc.Org = NewOrgClient(&http.Client{Timeout: 2 * time.Second}, orgSrv.URL)
+
+	companyID := seedCompanyAndMember(t, &realOrgFixture{store: orgStore, orgURL: orgSrv.URL}, adminPool(t), "LIVEBATCH", "LIVEB1", sub).String()
+	seedCompanyAdminFragment(t, pool, moduleKey, companyID, sub)
+
+	ask := func(route string, extra map[string]any) (int, string) {
+		body := map[string]any{"moduleKey": moduleKey, "scope": "company", "companyId": companyID}
+		for k, v := range extra {
+			body[k] = v
+		}
+		req := httptest.NewRequest(http.MethodPost, "/internal/authz/effective-access/"+route, mustJSON(t, body))
+		req.Header.Set("Authorization", "Bearer "+issuer.sign(t, sub, time.Now().Add(time.Hour)))
+		rec := httptest.NewRecorder()
+		svc.Routes().ServeHTTP(rec, req)
+		var out struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out.Error.Code
+	}
+	item := map[string]any{"object": map[string]string{"type": "company", "id": companyID}, "relation": "admin"}
+	check := func(when string, wantStatus int, wantCode string) {
+		t.Helper()
+		canStatus, canCode := ask("can", item)
+		batchStatus, batchCode := ask("batch-can", map[string]any{"items": []map[string]any{item, item}})
+		if canStatus != wantStatus || canCode != wantCode || batchStatus != wantStatus || batchCode != wantCode {
+			t.Fatalf("%s: can = %d %q, batch-can = %d %q; want %d %q from both", when, canStatus, canCode, batchStatus, batchCode, wantStatus, wantCode)
+		}
+	}
+	check("org running", http.StatusOK, "")
+	orgSrv.Close()
+	check("org stopped", http.StatusServiceUnavailable, "AUTHORIZATION_UNAVAILABLE")
+}
+
 // --- Live proof: cross-module event lands in the recipient's inbox, not a non-recipient's. ---
 
 func TestLive_TargetedEvent_RecipientOnly(t *testing.T) {

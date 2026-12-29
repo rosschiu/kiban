@@ -484,7 +484,9 @@ Kiban keeps the member-to-user link itself, so the share follows the person's cu
 and ends with the membership, and no subject lookup is needed.
 
 For a page with many permission-driven controls, ask once: `batchCan` / `batch_can` / `BatchCan`
-take up to 100 object-relation pairs with the user's bearer and answer one decision each.
+take up to 100 object-relation pairs with the user's bearer and answer one decision each. When
+Kiban cannot decide because a service is down, the whole batch is a `503`
+`AUTHORIZATION_UNAVAILABLE`, as a single check is: retry later, never treat it as allowed.
 
 ## Where the user's token lives
 
