@@ -4,6 +4,27 @@ One line per change. Versions follow [Semantic Versioning](https://semver.org/);
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-12-29
+Fixes only. Upgrade soon: the embedded Keycloak moves to 26.8.4, which closes a critical account
+takeover through the password-reset flow (CVE-2026-18963). Take a backup first,
+because Keycloak changes its own database on the first start and cannot go back in place (see
+[Upgrading](https://rosschiu.github.io/kiban/operating/#upgrading)). Four calls that used to
+succeed quietly or answer 200 now say what is wrong, so check your application against the first
+four lines.
+
+- `PUT` requests must carry every field; a missing one answers `400 VALIDATION_ERROR` naming it. 0.2.0 filled in a default, so renaming a deactivated member without `isActive` re-activated it, and a second-factor policy without `required` turned the policy off
+- Linking a member that is linked to another user answers `409 CONFLICT`: unlink first, then link. 0.2.0 moved the link and left the first user what was granted to the member
+- A revoke that names a grant that is not stored answers `422 VALIDATION_FAILED` and removes nothing; 0.2.0 answered 200, so a mistyped revoke went unnoticed
+- `batch-can` answers `503 AUTHORIZATION_UNAVAILABLE` when a service it depends on is down, as `can` does; 0.2.0 answered 200 with a refusal on every item
+- Security: Keycloak 26.8.4 (CVE-2026-18963, critical); 0.2.0 embeds 26.6.1, which is affected; bootstrap gives the identity service's client the `kc-admin-api` scope that Keycloak 26.8 requires
+- Security: Go 1.27.5 toolchain and builder image, and `kin-openapi` 0.153.0, for the advisories `govulncheck` reported as reachable
+- Supported Keycloak releases are listed on the operating page, the embedded 26.8 and the one before it, 26.7, and the live tests run against both
+- A `500` from the authorization service carries the error code only; the cause goes to the log under the request's correlation id
+- A required configuration value that is set but empty stops the service at start-up and is named; 0.2.0 started and failed later
+- Bootstrap checks `KIBAN_ACCESS_TOKEN_LIFESPAN` before it loads the superadmin password, so no configuration error can carry a value stored beside the password
+- Release: starting the release and documentation workflows for a new tag is retried, and re-running the job starts only what is missing
+- Docs: a recipe for a fresh user token in calls to the app's own backend; the roadmap gains login clients per application, back-channel logout, the account API and reading grants back
+
 ## [0.2.0] — 2026-11-05
 Six additions for an application that runs beside Kiban. Any active member reads the company's
 position and group directories as well as the member one; a position changes hands in one call;
