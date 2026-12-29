@@ -101,6 +101,28 @@ the request once if it returned a token. A second 401 is thrown as a `KibanApiEr
 loops. A 204 resolves to `undefined`. `api.request<T>(path, options)` is available for a module's
 own endpoints: `options` takes `method`, `body`, `headers`, `query` and an `AbortSignal`.
 
+### Calls to your own backend
+
+`createApiClient` talks to the gateway only. When your frontend calls your own backend with the
+user's token, get the token from this function, so the backend never forwards one that expires on
+the way:
+
+```ts
+import type { Session } from "@rossbsol/kiban-sdk";
+
+async function freshAccessToken(session: Session): Promise<string | null> {
+  const tokens = session.getTokens();
+  if (tokens && tokens.expiresAt - Date.now() < 30_000) await session.refresh();
+  return session.getAccessToken();
+}
+
+const token = await freshAccessToken(session);
+if (!token) await session.login();
+```
+
+It refreshes only inside the last 30 seconds, and concurrent callers share one refresh. `null`
+means the user has to log in again.
+
 ## The clients
 
 Each client is a function of the API client and returns an object of typed methods.
