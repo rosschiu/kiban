@@ -110,9 +110,10 @@ instance is a second Postgres container, never a second database name: `POSTGRES
 | 26.7 | The previous minor release, tested. |
 
 Kiban's bootstrap and identity live tests run against each release in this table
-(`.github/workflows/keycloak-support.yml`). A release leaves the table when Keycloak stops
-supporting it. Kiban supports Keycloak 26 only. Older 26 releases are not tested regularly and
-lack current security fixes, so do not stay on one.
+(`.github/workflows/keycloak-support.yml`). Kiban supports the release it embeds and the minor
+release before it, nothing else. Other Keycloak 26 releases may work but are not supported.
+Keycloak itself fixes security problems in its newest minor release only, so run the embedded
+one; the previous one is there for the time an upgrade takes.
 
 On any release, identity's start-up log says how it reads the user's enabled flag. If the probe
 passes, the direct database read works. If it fails, identity logs a warning and asks the admin
