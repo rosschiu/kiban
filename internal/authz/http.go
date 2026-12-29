@@ -332,6 +332,15 @@ func (svc *Service) handleBatchCan(w http.ResponseWriter, r *http.Request) {
 			"featureKey": req.FeatureKey, "deniedCount": deniedCount, "denied": denied, "truncated": deniedCount > len(denied),
 		})
 	}
+	// An infrastructure failure fails the whole batch the way /can fails: 503, never a 200 a
+	// caller could take for a set of refusals. A check the engine itself refused (an unknown
+	// relation, say) is that item's own answer and leaves the others standing.
+	for _, res := range results {
+		if res.Decision.Reason == decision.ReasonDependencyUnavailable && !res.Decision.ModelError {
+			writeDecision(w, res.Decision)
+			return
+		}
+	}
 	errenv.WriteData(w, http.StatusOK, wire)
 }
 

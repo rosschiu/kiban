@@ -172,13 +172,13 @@ func (d *Decider) relationCheck(ctx context.Context, req Request, obj ObjectRef,
 		case d.deps.Model != nil && d.deps.Model.Defines(obj.Type, "company"):
 			anchored, err := d.deps.Engine.Check(ctx, obj.Type, obj.ID, "company", "company", req.CompanyID)
 			if err != nil {
-				return unavailable("engine", "relation_check", ev), true
+				return engineError(err, ev), true
 			}
 			bound = anchored
 		case d.deps.Model != nil && d.deps.Model.Defines(obj.Type, "company_module"):
 			anchored, err := d.deps.Engine.Check(ctx, obj.Type, obj.ID, "company_module", "company_module", moduleObjectID)
 			if err != nil {
-				return unavailable("engine", "relation_check", ev), true
+				return engineError(err, ev), true
 			}
 			bound = anchored
 		default:
@@ -199,7 +199,7 @@ func (d *Decider) relationCheck(ctx context.Context, req Request, obj ObjectRef,
 		allowed, err = d.deps.Engine.Check(ctx, obj.Type, obj.ID, relation, "user", req.SubjectID)
 	}
 	if err != nil {
-		return unavailable("engine", "relation_check", ev), true
+		return engineError(err, ev), true
 	}
 	if !allowed {
 		return deny(ReasonEngineDenied, ev, "relation", relation, "object", objectLabel), true

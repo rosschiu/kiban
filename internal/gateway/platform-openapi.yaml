@@ -64,7 +64,8 @@ paths:
         Same subject and scope rules as `can`, bearer-gated fixed proxy to authz's own
         `/internal/authz/effective-access/batch-can`. At most 100 `items` per request (400
         `VALIDATION_ERROR` above); a request with denied items writes one audit event listing
-        them (the first 50, with a `truncated` flag).
+        them (the first 50, with a `truncated` flag). When a service the decision depends on does
+        not answer, the whole batch is 503, as `can` is, and carries no decisions.
       requestBody:
         required: true
         content:
