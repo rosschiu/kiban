@@ -779,6 +779,10 @@ You should see the member with `"userId"` set after the link, and `GET /api/org/
 as that user now lists the company. `GET /api/org/admin/members?companyId=` lists a company's
 members; `PUT /api/org/admin/members/{id}` updates one; `DELETE .../link-user` unlinks.
 
+A member has one login at a time. Linking the login it already has succeeds again, so a setup
+job can repeat the call; linking a different one answers `409 CONFLICT` and changes nothing. To
+hand a member to another login, unlink first (the old login loses the access), then link.
+
 ## REST-only track
 
 ### What you can and cannot do

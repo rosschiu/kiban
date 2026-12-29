@@ -60,7 +60,9 @@ WHERE id = $1
 RETURNING *;
 
 -- name: LinkMemberUser :one
-UPDATE org.member SET user_id = $2 WHERE id = $1 RETURNING *;
+-- Matches no row when the member is linked to another user, also when that link commits while
+-- this statement waits on the row; linking the same user again changes nothing.
+UPDATE org.member SET user_id = $2 WHERE id = $1 AND (user_id IS NULL OR user_id = $2) RETURNING *;
 
 -- name: UnlinkMemberUser :one
 UPDATE org.member SET user_id = NULL WHERE id = $1 RETURNING *;

@@ -938,6 +938,8 @@ paths:
       description: >
         `kcSub` is the subject's `sub` claim; the identity record exists once that subject has
         made one request through the gateway. A subject is linked to at most one member per company.
+        A member linked to another subject answers 409 and is unchanged: unlink it first. Linking
+        the subject it already has succeeds again.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:

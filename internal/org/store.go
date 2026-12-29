@@ -130,6 +130,10 @@ var (
 	// whose valid_to is already set writes nothing (re-ending would rewrite history and revoke
 	// the holder tuple a newer open assignment for the same pair depends on).
 	ErrAssignmentAlreadyEnded = errors.New("org: assignment already ended")
+	// ErrMemberAlreadyLinked is the 409 for linking a member that is linked to another user. It
+	// writes nothing: re-pointing the link would leave the first user's mapped_user tuple, and
+	// with it everything granted to the member.
+	ErrMemberAlreadyLinked = errors.New("org: member already linked to another user")
 )
 
 // ErrMemberInactive is the 422 VALIDATION_ERROR for assign-NOW against an inactive member —
@@ -872,6 +876,8 @@ var ErrUserNotConfirmed = &ValidationError{Field: "kcSub", Message: "identity co
 // given: it first confirms the account exists via an HTTP call to identity (checker), then
 // resolves the internal user_id via the published identity.user_read_v view — the only way org
 // reads identity data — before writing the FK. UNIQUE(company_id, user_id) rejects a second member linking the same user in the same company.
+// A member linked to another user is refused with ErrMemberAlreadyLinked (UnlinkUser first);
+// linking the user it already has succeeds again.
 func (s *Store) LinkUser(ctx context.Context, actor string, checker IdentityStateChecker, memberID uuid.UUID, kcSub string) (Member, error) {
 	exists, err := checker.UserExists(ctx, kcSub)
 	if err != nil || !exists {
@@ -904,6 +910,10 @@ func (s *Store) LinkUser(ctx context.Context, actor string, checker IdentityStat
 
 	row, err := q.LinkMemberUser(ctx, LinkMemberUserParams{ID: pgFromUUID(memberID), UserID: identityUser.ID})
 	if err != nil {
+		// The member exists (read above), so no row means it is linked to another user.
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Member{}, ErrMemberAlreadyLinked
+		}
 		return Member{}, classifyPgError(err)
 	}
 	after := memberFromRow(row)

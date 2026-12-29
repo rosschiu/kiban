@@ -396,6 +396,27 @@ func TestHTTP_LinkUser_Success(t *testing.T) {
 	}
 }
 
+func TestHTTP_LinkUser_AlreadyLinked_409(t *testing.T) {
+	f := newAllowAllFixture(t, &fakeIdentityChecker{exists: map[string]bool{"lu4-first": true, "lu4-second": true}})
+	company := mustCreateCompany(t, f.svc.store, "LU4")
+	admin := adminPool(t)
+	mustCreateIdentityUser(t, admin, "lu4-first")
+	mustCreateIdentityUser(t, admin, "lu4-second")
+	member := mustCreateMember(t, f.svc.store, company.ID, "LU4-M")
+	path := "/internal/org/members/" + member.ID.String() + "/link-user"
+
+	if rec := doJSON(t, f, http.MethodPost, path, `{"kcSub":"lu4-first"}`); rec.Code != http.StatusOK {
+		t.Fatalf("first link: status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	rec := doJSON(t, f, http.MethodPost, path, `{"kcSub":"lu4-second"}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("link to another user: status = %d, want 409, body=%s", rec.Code, rec.Body.String())
+	}
+	if body := rec.Body.String(); !strings.Contains(body, `"code":"CONFLICT"`) || !strings.Contains(body, "already linked") || strings.Contains(body, "lu4-first") {
+		t.Fatalf("409 body = %s, want CONFLICT naming the cause and not the linked user", body)
+	}
+}
+
 func TestHTTP_LinkUser_InvalidId_400(t *testing.T) {
 	f := newAllowAllFixture(t, nil)
 	rec := doJSON(t, f, http.MethodPost, "/internal/org/members/not-a-uuid/link-user", `{"kcSub":"x"}`)

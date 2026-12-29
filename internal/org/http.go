@@ -193,6 +193,11 @@ func writeStoreError(w http.ResponseWriter, err error) {
 		errenv.WriteError(w, http.StatusConflict, errenv.APIError{
 			Code: errenv.CodeAssignmentAlreadyEnded, Message: "assignment already ended",
 		})
+	case errors.Is(err, ErrMemberAlreadyLinked):
+		errenv.WriteError(w, http.StatusConflict, errenv.APIError{
+			Code: errenv.CodeConflict, Message: "member is already linked to another user; unlink it first",
+			Details: map[string]string{"field": "kcSub"},
+		})
 	case errors.Is(err, ErrGroupExternallyManaged):
 		// The single-writer invariant (409 GROUP_EXTERNALLY_MANAGED), enforced in the
 		// store — this handler-level mapping never makes the decision, only reports it.
