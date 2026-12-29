@@ -11,17 +11,19 @@ import (
 	"strings"
 )
 
-// pinnedFiles hold every `FROM <ref>` and `image: <ref>` that names a third-party image.
+// pinnedFiles hold every `FROM <ref>`, `image: <ref>` and `ARG KEYCLOAK_IMAGE=<ref>` that names a
+// third-party image.
 var pinnedFiles = []string{
 	"infra/Dockerfile.service",
 	"infra/keycloak-build/Dockerfile",
 	"deploy/k8s/demo-reset/Dockerfile",
 	"infra/compose.yaml",
 	"deploy/k8s/base/postgres.yaml",
+	".github/workflows/keycloak-support.yml",
 }
 
 var (
-	imageRefLine = regexp.MustCompile(`^(FROM|[[:space:]]*image:)[[:space:]]+([^[:space:]]+)`)
+	imageRefLine = regexp.MustCompile(`^(FROM[[:space:]]+|[[:space:]]*image:[[:space:]]+|ARG KEYCLOAK_IMAGE=)([^[:space:]]+)`)
 	digestSuffix = regexp.MustCompile(`@sha256:[0-9a-f]*$`)
 	sha256Digest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )

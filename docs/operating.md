@@ -68,7 +68,8 @@ Key settings:
   `KIBAN_USER_STATE_CACHE_SECONDS` (default `5`), so a disable is seen within that many
   seconds. Identity logs which source it uses at start-up, and falls back to the API with a
   warning when the probe fails. This is a deliberate coupling to one column of Keycloak's
-  schema, asserted at start-up; see [limitations](limitations.md).
+  schema, asserted at start-up; see [supported Keycloak releases](#supported-keycloak-releases)
+  and [limitations](limitations.md).
 - `KIBAN_ACCESS_TOKEN_LIFESPAN`: read by `bootstrap`; the realm's access-token lifetime in
   seconds, default `300`, written to Keycloak on every run. A disabled user's token verifies
   this long on routes that do not ask for a decision ([limitations](limitations.md)); shorten
@@ -100,6 +101,23 @@ second checkout, give that checkout's `.env` its own `COMPOSE_PROJECT_NAME` and 
 browser login on the new port as an invalid redirect URI. A second
 instance is a second Postgres container, never a second database name: `POSTGRES_DB` must stay
 `kiban`. `make test-stack-up` does exactly this for the `kiban-test` project.
+
+## Supported Keycloak releases
+
+| Keycloak | Status |
+|---|---|
+| 26.8 | Embedded and recommended. |
+| 26.7 | The previous minor release, tested. |
+
+Kiban's bootstrap and identity live tests run against each release in this table
+(`.github/workflows/keycloak-support.yml`). Kiban supports the release it embeds and the minor
+release before it, nothing else. Other Keycloak 26 releases may work but are not supported.
+Keycloak itself fixes security problems in its newest minor release only, so run the embedded
+one; the previous one is there for the time an upgrade takes.
+
+On any release, identity's start-up log says how it reads the user's enabled flag. If the probe
+passes, the direct database read works. If it fails, identity logs a warning and asks the admin
+REST API instead.
 
 ## What the gateway routes for Keycloak
 

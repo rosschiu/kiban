@@ -32,3 +32,9 @@ services:
   bootstrap:
     environment:
       KIBAN_ACCESS_TOKEN_LIFESPAN: "120"
+  # KEYCLOAK_IMAGE, when set in the environment, replaces the embedded Keycloak release
+  # (`make test-keycloak`); unset, the Dockerfile's own default applies.
+  keycloak:
+    build:
+      args:
+        - KEYCLOAK_IMAGE
