@@ -323,7 +323,7 @@ type updateDocumentRequest struct {
 
 func (svc *Service) handleUpdateDocument(w http.ResponseWriter, r *http.Request, rc requestContext) {
 	var req updateDocumentRequest
-	if !modulekit.DecodeJSON(w, r, &req) {
+	if !httpx.DecodePut(w, r, &req) {
 		return
 	}
 	d, err := svc.Store.UpdateDocument(r.Context(), rc.Subject, rc.CompanyID, rc.DocID, req.Title, req.Body)

@@ -13,7 +13,10 @@ package decision
 
 import (
 	"context"
+	"errors"
 	"time"
+
+	"github.com/rosschiu/kiban/internal/authz/engine"
 )
 
 // Reason is one of the 13 frozen effective-access reason codes (verbatim from
@@ -65,6 +68,9 @@ type Decision struct {
 	Evidence   []Evidence
 	Dependency string // set only when Reason == DEPENDENCY_UNAVAILABLE (EA-D6 telemetry)
 	Step       string // set only when Reason == DEPENDENCY_UNAVAILABLE (EA-D6 telemetry)
+	// ModelError marks a DEPENDENCY_UNAVAILABLE that no outage caused: the engine answered, and
+	// refused this one check (unknown type or relation, or too deep). Not on the wire.
+	ModelError bool
 }
 
 func deny(reason Reason, ev *[]Evidence, kv ...string) Decision {
@@ -75,6 +81,13 @@ func deny(reason Reason, ev *[]Evidence, kv ...string) Decision {
 func unavailable(dependency, step string, ev *[]Evidence) Decision {
 	appendEvidence(ev, "dependency", dependency, "step", step)
 	return Decision{Allowed: false, Reason: ReasonDependencyUnavailable, Evidence: *ev, Dependency: dependency, Step: step}
+}
+
+func engineError(err error, ev *[]Evidence) Decision {
+	dec := unavailable("engine", "relation_check", ev)
+	var checkErr *engine.CheckError
+	dec.ModelError = errors.As(err, &checkErr)
+	return dec
 }
 
 func allow(ev *[]Evidence, kv ...string) Decision {

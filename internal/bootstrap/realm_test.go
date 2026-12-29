@@ -6,7 +6,9 @@ package bootstrap
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -158,4 +160,64 @@ func TestRealm_IdentityServiceRolesExactNoExtras(t *testing.T) {
 		t.Fatalf("exact-role verification failed: %v", err)
 	}
 	t.Logf("detail: %s", detail)
+}
+
+// TestRealm_AdminAPIScope_IdentityTokenReachesAdminREST: after a run, the identity service
+// client's own token is accepted by the admin REST API, on Keycloak releases with the
+// kc-admin-api check (26.8+) and without it. Where the scope exists, a run puts it back after it
+// was removed.
+func TestRealm_AdminAPIScope_IdentityTokenReachesAdminREST(t *testing.T) {
+	deps := realmTestDeps(t)
+	ctx := context.Background()
+	kc := newKCMasterClient(deps.HTTPClient, deps.KeycloakAdminBaseURL, deps.KeycloakRealm, deps.KCBootstrapAdminUsername, deps.KCBootstrapAdminPassword)
+
+	scopes, err := kc.clientScopes(ctx)
+	if err != nil {
+		t.Fatalf("list client scopes: %v", err)
+	}
+	for _, s := range scopes {
+		if s.Name != adminAPIScopeName {
+			continue
+		}
+		svc, found, err := kc.findClientByClientID(ctx, identityServiceClientID)
+		if err != nil || !found {
+			t.Fatalf("client %s: found=%v err=%v", identityServiceClientID, found, err)
+		}
+		if _, err := kc.do(ctx, http.MethodDelete, "/clients/"+svc.ID+"/default-client-scopes/"+s.ID, nil, nil); err != nil {
+			t.Fatalf("remove the scope: %v", err)
+		}
+	}
+
+	_, detail, err := RealmStep{}.Run(ctx, deps)
+	if err != nil {
+		t.Fatalf("run failed: %v (detail: %s)", err, detail)
+	}
+	t.Logf("detail: %s", detail)
+
+	resp, err := deps.HTTPClient.PostForm(deps.KeycloakAdminBaseURL+"/realms/"+deps.KeycloakRealm+"/protocol/openid-connect/token", url.Values{
+		"grant_type": {"client_credentials"}, "client_id": {identityServiceClientID}, "client_secret": {deps.IdentityClientSecret},
+	})
+	if err != nil {
+		t.Fatalf("token: %v", err)
+	}
+	defer resp.Body.Close()
+	var tok struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&tok); err != nil || tok.AccessToken == "" {
+		t.Fatalf("token: HTTP %d, err=%v", resp.StatusCode, err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, deps.KeycloakAdminBaseURL+"/admin/realms/"+deps.KeycloakRealm+"/users?max=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
+	users, err := deps.HTTPClient.Do(req)
+	if err != nil {
+		t.Fatalf("admin REST: %v", err)
+	}
+	defer users.Body.Close()
+	if users.StatusCode != http.StatusOK {
+		t.Fatalf("admin REST with identity's token: HTTP %d, want 200", users.StatusCode)
+	}
 }

@@ -31,6 +31,11 @@ is written by `bootstrap` onto the `kiban-bootstrap-secrets` volume, and the Key
 password reaches `bootstrap` as a Compose secret. The `keycloak` container itself still receives
 its admin password and that client secret as environment variables. The superadmin password is never printed to a log.
 
+A required variable that is unset, set to an empty value, or read from an empty `_FILE` stops
+the service at start-up with `config: missing required values:` and the name of every such
+variable. An optional variable set to an empty value stays empty and does not fall back to its
+default.
+
 Key settings:
 
 - `POSTGRES_USER` (default `postgres`) is the cluster superuser, used only at initialisation and
@@ -63,7 +68,8 @@ Key settings:
   `KIBAN_USER_STATE_CACHE_SECONDS` (default `5`), so a disable is seen within that many
   seconds. Identity logs which source it uses at start-up, and falls back to the API with a
   warning when the probe fails. This is a deliberate coupling to one column of Keycloak's
-  schema, asserted at start-up; see [limitations](limitations.md).
+  schema, asserted at start-up; see [supported Keycloak releases](#supported-keycloak-releases)
+  and [limitations](limitations.md).
 - `KIBAN_ACCESS_TOKEN_LIFESPAN`: read by `bootstrap`; the realm's access-token lifetime in
   seconds, default `300`, written to Keycloak on every run. A disabled user's token verifies
   this long on routes that do not ask for a decision ([limitations](limitations.md)); shorten
@@ -95,6 +101,23 @@ second checkout, give that checkout's `.env` its own `COMPOSE_PROJECT_NAME` and 
 browser login on the new port as an invalid redirect URI. A second
 instance is a second Postgres container, never a second database name: `POSTGRES_DB` must stay
 `kiban`. `make test-stack-up` does exactly this for the `kiban-test` project.
+
+## Supported Keycloak releases
+
+| Keycloak | Status |
+|---|---|
+| 26.8 | Embedded and recommended. |
+| 26.7 | The previous minor release, tested. |
+
+Kiban's bootstrap and identity live tests run against each release in this table
+(`.github/workflows/keycloak-support.yml`). Kiban supports the release it embeds and the minor
+release before it, nothing else. Other Keycloak 26 releases may work but are not supported.
+Keycloak itself fixes security problems in its newest minor release only, so run the embedded
+one; the previous one is there for the time an upgrade takes.
+
+On any release, identity's start-up log says how it reads the user's enabled flag. If the probe
+passes, the direct database read works. If it fails, identity logs a warning and asks the admin
+REST API instead.
 
 ## What the gateway routes for Keycloak
 
@@ -188,6 +211,11 @@ restore that removes users (see limitations: provisioning cache).
 Rollback is a restore of the backup and a redeploy of the previous tag, never a downward
 migration.
 
+Kiban 0.2.1 moves the embedded Keycloak from 26.6.1 to 26.8.4. Keycloak changes its own database
+on the first start, which can take several minutes and cannot be undone in place: going back
+means restoring the `keycloak` dump from step 1. `bootstrap` then gives the identity service's
+client the `kc-admin-api` scope, which Keycloak 26.8 and later require on admin REST calls.
+
 A stack created before the database roles change (the `kiban` owner role, `KIBAN_DB_PASSWORD`,
 `KC_DB_PASSWORD`) cannot be upgraded in place: recreate it (`make dev-clean && make dev`) or dump
 and restore into a fresh cluster.
@@ -235,6 +263,8 @@ each series labeled `service`, plus `kiban_metrics_scrape_up{service}` per targe
 service did not answer; the response itself is always `200`). Each service except the gateway also keeps its own
 `/metrics` on its internal listener for a Prometheus inside the network. See
 [Metrics](metrics.md). Logs are JSON on stderr with a `correlationId` field per request.
+A request answered `500` is logged at error level with an `error` field holding the cause; the
+response body never carries it, so look the request up by the `x-correlation-id` the caller received.
 `kiban_build_info{version,commit}` tells you exactly what is running.
 
 ## Health

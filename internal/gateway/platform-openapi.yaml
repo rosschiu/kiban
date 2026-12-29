@@ -64,7 +64,8 @@ paths:
         Same subject and scope rules as `can`, bearer-gated fixed proxy to authz's own
         `/internal/authz/effective-access/batch-can`. At most 100 `items` per request (400
         `VALIDATION_ERROR` above); a request with denied items writes one audit event listing
-        them (the first 50, with a `truncated` flag).
+        them (the first 50, with a `truncated` flag). When a service the decision depends on does
+        not answer, the whole batch is 503, as `can` is, and carries no decisions.
       requestBody:
         required: true
         content:
@@ -938,6 +939,8 @@ paths:
       description: >
         `kcSub` is the subject's `sub` claim; the identity record exists once that subject has
         made one request through the gateway. A subject is linked to at most one member per company.
+        A member linked to another subject answers 409 and is unchanged: unlink it first. Linking
+        the subject it already has succeeds again.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
@@ -1070,12 +1073,14 @@ paths:
           application/json:
             schema:
               type: object
+              description: The whole resource; a missing field is a 400 VALIDATION_ERROR naming it.
+              required: [title, orgUnitId]
               properties:
                 title: { type: string }
                 orgUnitId:
                   type: string
                   format: uuid
-                  description: An org unit under the position's company; absent, unchanged.
+                  description: An org unit under the position's company.
       responses:
         "200":
           description: Updated
@@ -1658,11 +1663,13 @@ components:
         isGuest: { type: boolean, default: false }
     OrgMemberUpdateRequest:
       type: object
+      description: The whole resource; a missing field is a 400 VALIDATION_ERROR naming it.
+      required: [displayName, email, isActive, isGuest]
       properties:
         displayName: { type: string }
         email: { type: string }
         isActive: { type: boolean }
-        isGuest: { type: boolean, description: "Absent keeps the current value" }
+        isGuest: { type: boolean }
     OrgPosition:
       type: object
       properties:

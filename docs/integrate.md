@@ -355,7 +355,9 @@ them in and the sweep that reconciles a crash between them.
 
 `revoke` removes what `grant` wrote. When your app deletes an object, revoke its anchor:
 every other tuple on the object goes with it, in the same transaction, each recorded in the
-ledger. Anchoring the same id again starts from nothing. You should see `403 AUTHORIZATION_DENIED` if you name
+ledger. Anchoring the same id again starts from nothing. A revoke must name tuples that are
+stored: if any tuple in the request is not granted, the whole request is refused with
+`422 VALIDATION_FAILED` and the message `nothing to revoke`, and nothing is removed. You should see `403 AUTHORIZATION_DENIED` if you name
 another enabled app's or module's object type: outside its own types an app's backend needs
 the company's `admin` relation (`company:<id>#admin`), and a service account that is only a
 member of the company (step 10) is refused with reason `COMPANY_ROLE_REQUIRED`. A base type
@@ -482,7 +484,9 @@ Kiban keeps the member-to-user link itself, so the share follows the person's cu
 and ends with the membership, and no subject lookup is needed.
 
 For a page with many permission-driven controls, ask once: `batchCan` / `batch_can` / `BatchCan`
-take up to 100 object-relation pairs with the user's bearer and answer one decision each.
+take up to 100 object-relation pairs with the user's bearer and answer one decision each. When
+Kiban cannot decide because a service is down, the whole batch is a `503`
+`AUTHORIZATION_UNAVAILABLE`, as a single check is: retry later, never treat it as allowed.
 
 ## Where the user's token lives
 
@@ -777,6 +781,15 @@ You should see the member with `"userId"` set after the link, and `GET /api/org/
 as that user now lists the company. `GET /api/org/admin/members?companyId=` lists a company's
 members; `PUT /api/org/admin/members/{id}` updates one; `DELETE .../link-user` unlinks.
 
+A member has one login at a time. Linking the login it already has succeeds again, so a setup
+job can repeat the call; linking a different one answers `409 CONFLICT` and changes nothing. To
+hand a member to another login, unlink first (the old login loses the access), then link.
+
+A `PUT` replaces the whole resource: read it, change what you need, send every field back. For a
+member that is `displayName`, `email`, `isActive` and `isGuest`. A missing field answers
+`400 VALIDATION_ERROR` with its name in `details.field` and changes nothing, so a rename never
+re-activates a member.
+
 ## REST-only track
 
 ### What you can and cannot do
@@ -787,6 +800,9 @@ members; `PUT /api/org/admin/members/{id}` updates one; `DELETE .../link-user` u
 - Every response is an envelope: `{ "data": ... }` on success, `{ "error": { "code",
   "message", "details"? } }` on failure. Send `x-correlation-id` if you want to find the request
   in the gateway's logs and the audit rows; the gateway generates one otherwise.
+- A `500` carries the code `INTERNAL_ERROR` and the fixed message `internal error`, never the
+  cause. Branch on the code, and keep the response's `x-correlation-id` header: the cause is in
+  Kiban's log under that id.
 
 ### Route families
 

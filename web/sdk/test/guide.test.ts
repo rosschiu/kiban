@@ -9,6 +9,7 @@ import {
   canSeeInbox,
   createGroupOrExplain,
   finishLogin,
+  freshAccessToken,
   listChannels,
   memoryOnlySession,
   persistedSession,
@@ -72,6 +73,28 @@ describe("SDK guide samples", () => {
     expect(companies).toEqual(["doc-1"]);
     const [, init] = fetchFn.mock.calls[0] as [string, RequestInit];
     expect((init.headers as Record<string, string>)["x-correlation-id"]).toBeTruthy();
+  });
+
+  it("freshAccessToken refreshes only a token about to expire, once for concurrent callers", async () => {
+    const stored = (ms: number): void =>
+      sessionStorage.setItem("kiban.oidc.tokens", JSON.stringify({ accessToken: "old", refreshToken: "r1", expiresAt: Date.now() + ms }));
+    const fetchFn = vi.fn(async () => json(200, { access_token: "new", refresh_token: "r2", expires_in: 300 }));
+    try {
+      stored(120_000);
+      expect(await freshAccessToken(persistedSession(fetchFn as unknown as typeof fetch))).toBe("old");
+      expect(fetchFn).not.toHaveBeenCalled();
+
+      stored(10_000);
+      const session = persistedSession(fetchFn as unknown as typeof fetch);
+      expect(await Promise.all([freshAccessToken(session), freshAccessToken(session)])).toEqual(["new", "new"]);
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+
+      stored(10_000);
+      const ended = persistedSession(vi.fn(async () => json(400, { error: "invalid_grant" })) as unknown as typeof fetch);
+      expect(await freshAccessToken(ended)).toBeNull();
+    } finally {
+      sessionStorage.removeItem("kiban.oidc.tokens");
+    }
   });
 
   it("batchCan sends the company-scoped request the guide shows", async () => {

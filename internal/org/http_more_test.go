@@ -179,7 +179,7 @@ func TestHTTP_GetUnit_NotFound_404(t *testing.T) {
 func TestHTTP_UpdateUnit_Success(t *testing.T) {
 	f := newAllowAllFixture(t, nil)
 	company := mustCreateCompany(t, f.svc.store, "UU1")
-	rec := doJSON(t, f, http.MethodPut, "/internal/org/units/"+company.ID.String(), `{"typeKey":"company","code":"uu1-new","name":"UU One Renamed"}`)
+	rec := doJSON(t, f, http.MethodPut, "/internal/org/units/"+company.ID.String(), `{"parentId":null,"code":"uu1-new","name":"UU One Renamed","isActive":true}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
 	}
@@ -209,7 +209,7 @@ func TestHTTP_UpdateUnit_InvalidBody_400(t *testing.T) {
 func TestHTTP_UpdateUnit_InvalidParentId_400(t *testing.T) {
 	f := newAllowAllFixture(t, nil)
 	company := mustCreateCompany(t, f.svc.store, "UU3")
-	rec := doJSON(t, f, http.MethodPut, "/internal/org/units/"+company.ID.String(), `{"code":"uu3","name":"UU3","parentId":"not-a-uuid"}`)
+	rec := doJSON(t, f, http.MethodPut, "/internal/org/units/"+company.ID.String(), `{"code":"uu3","name":"UU3","parentId":"not-a-uuid","isActive":true}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400, body=%s", rec.Code, rec.Body.String())
 	}
@@ -217,7 +217,7 @@ func TestHTTP_UpdateUnit_InvalidParentId_400(t *testing.T) {
 
 func TestHTTP_UpdateUnit_NotFound_404(t *testing.T) {
 	f := newAllowAllFixture(t, nil)
-	rec := doJSON(t, f, http.MethodPut, "/internal/org/units/"+uuid.New().String(), `{"code":"ghost","name":"Ghost"}`)
+	rec := doJSON(t, f, http.MethodPut, "/internal/org/units/"+uuid.New().String(), `{"parentId":null,"code":"ghost","name":"Ghost","isActive":true}`)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404, body=%s", rec.Code, rec.Body.String())
 	}
@@ -342,7 +342,7 @@ func TestHTTP_UpdateMember_Success(t *testing.T) {
 	f := newAllowAllFixture(t, nil)
 	company := mustCreateCompany(t, f.svc.store, "UM1")
 	member := mustCreateMember(t, f.svc.store, company.ID, "UM1-M")
-	rec := doJSON(t, f, http.MethodPut, "/internal/org/members/"+member.ID.String(), `{"displayName":"Updated","email":"upd@example.com","isActive":false}`)
+	rec := doJSON(t, f, http.MethodPut, "/internal/org/members/"+member.ID.String(), `{"displayName":"Updated","email":"upd@example.com","isActive":false,"isGuest":false}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
 	}
@@ -372,7 +372,7 @@ func TestHTTP_UpdateMember_InvalidBody_400(t *testing.T) {
 
 func TestHTTP_UpdateMember_NotFound_404(t *testing.T) {
 	f := newAllowAllFixture(t, nil)
-	rec := doJSON(t, f, http.MethodPut, "/internal/org/members/"+uuid.New().String(), `{"displayName":"Ghost"}`)
+	rec := doJSON(t, f, http.MethodPut, "/internal/org/members/"+uuid.New().String(), `{"displayName":"Ghost","email":"","isActive":true,"isGuest":false}`)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404, body=%s", rec.Code, rec.Body.String())
 	}
@@ -393,6 +393,27 @@ func TestHTTP_LinkUser_Success(t *testing.T) {
 	data := mustEnvelopeData(t, rec)
 	if data["userId"] == nil {
 		t.Errorf("expected userId to be set after link, got %v", data)
+	}
+}
+
+func TestHTTP_LinkUser_AlreadyLinked_409(t *testing.T) {
+	f := newAllowAllFixture(t, &fakeIdentityChecker{exists: map[string]bool{"lu4-first": true, "lu4-second": true}})
+	company := mustCreateCompany(t, f.svc.store, "LU4")
+	admin := adminPool(t)
+	mustCreateIdentityUser(t, admin, "lu4-first")
+	mustCreateIdentityUser(t, admin, "lu4-second")
+	member := mustCreateMember(t, f.svc.store, company.ID, "LU4-M")
+	path := "/internal/org/members/" + member.ID.String() + "/link-user"
+
+	if rec := doJSON(t, f, http.MethodPost, path, `{"kcSub":"lu4-first"}`); rec.Code != http.StatusOK {
+		t.Fatalf("first link: status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	rec := doJSON(t, f, http.MethodPost, path, `{"kcSub":"lu4-second"}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("link to another user: status = %d, want 409, body=%s", rec.Code, rec.Body.String())
+	}
+	if body := rec.Body.String(); !strings.Contains(body, `"code":"CONFLICT"`) || !strings.Contains(body, "already linked") || strings.Contains(body, "lu4-first") {
+		t.Fatalf("409 body = %s, want CONFLICT naming the cause and not the linked user", body)
 	}
 }
 

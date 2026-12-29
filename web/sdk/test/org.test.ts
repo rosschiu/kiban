@@ -80,7 +80,7 @@ describe("createOrgClient", () => {
     expect(JSON.parse(init.body as string)).toEqual({ code: "cfo", title: "CFO", orgUnitId: "bu1" });
   });
 
-  it("adminUpdatePosition() puts {title?,orgUnitId?} to /api/org/admin/positions/{id}", async () => {
+  it("adminUpdatePosition() puts {title,orgUnitId} to /api/org/admin/positions/{id}", async () => {
     const position = { id: "p1", companyId: "c1", code: "CFO", title: "CFO (interim)", orgUnitId: "bu1" };
     const fetchFn = vi.fn().mockResolvedValue(jsonResponse(200, { data: position }));
     const client = createOrgClient(createApiClient({ baseUrl: "https://gateway.test", fetchFn }));

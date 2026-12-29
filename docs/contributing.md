@@ -96,7 +96,8 @@ section. Merging it is the release. The `tag on merge` workflow tags `v<VERSION>
 the release workflow, which runs the gate at the tag, pushes the images, publishes both SDKs by
 trusted publishing and creates the GitHub Release; the documentation workflow publishes the
 versioned site for the same tag. A tag pushed by hand still works the same way, and nothing is
-released without a tag.
+released without a tag. If GitHub refuses to start one of the two workflows, re-run the
+`tag on merge` job: it starts only what has no run for the tag yet.
 
 ## Reporting security issues
 

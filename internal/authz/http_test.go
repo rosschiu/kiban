@@ -559,6 +559,14 @@ func TestHandleCan(t *testing.T) {
 		if body["error"]["code"] != "INTERNAL_ERROR" {
 			t.Fatalf("error code = %q, want INTERNAL_ERROR", body["error"]["code"])
 		}
+		// The cause goes to the log, never to the caller: the body is the code and a fixed
+		// message.
+		if body["error"]["message"] != "internal error" {
+			t.Fatalf("error message = %q, want the fixed \"internal error\"", body["error"]["message"])
+		}
+		if strings.Contains(rec.Body.String(), errFixtureKnownEnabled.Error()) {
+			t.Fatalf("500 body carries the error text: %s", rec.Body.String())
+		}
 	})
 
 	t.Run("global scope without requiredPlatformRole is 400 VALIDATION_ERROR", func(t *testing.T) {
@@ -623,6 +631,79 @@ func TestHandleBatchCan(t *testing.T) {
 		svc.Routes().ServeHTTP(rec, req)
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("status = %d, want 400", rec.Code)
+		}
+	})
+
+	t.Run("dependency unavailable fails the whole batch like /can: 503 with dependency/step details", func(t *testing.T) {
+		// The same failure the /can test uses: an Identity client pointing at an unreachable
+		// server, so every item's subject lookup collapses to DEPENDENCY_UNAVAILABLE.
+		unreachable := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		unreachable.Close()
+		badSvc := *svc
+		badSvc.Identity = NewIdentityClient(&http.Client{Timeout: 300 * time.Millisecond}, unreachable.URL)
+
+		body := map[string]any{
+			"moduleKey": moduleKey, "scope": "company", "companyId": companyID,
+			"items": []map[string]any{
+				{"object": map[string]string{"type": "company", "id": companyID}, "relation": "admin"},
+				{"object": map[string]string{"type": "company", "id": companyID}, "relation": "member"},
+			},
+		}
+		post := func(path string, b any) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(http.MethodPost, path, mustJSON(t, b))
+			req.Header.Set("Authorization", "Bearer "+issuer.sign(t, adminSub, time.Now().Add(time.Hour)))
+			rec := httptest.NewRecorder()
+			badSvc.Routes().ServeHTTP(rec, req)
+			return rec
+		}
+		rec := post("/internal/authz/effective-access/batch-can", body)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("batch-can status = %d, want 503, body=%s", rec.Code, rec.Body.String())
+		}
+		var got map[string]map[string]any
+		decodeBody(t, rec, &got)
+		details, _ := got["error"]["details"].(map[string]any)
+		if got["error"]["code"] != "AUTHORIZATION_UNAVAILABLE" || details["dependency"] != "identity" {
+			t.Fatalf("batch-can error = %+v, want AUTHORIZATION_UNAVAILABLE with dependency=identity", got["error"])
+		}
+		if _, hasData := got["data"]; hasData {
+			t.Fatalf("batch-can 503 must carry no per-item data: %s", rec.Body.String())
+		}
+
+		// /can on the same broken service answers the same status and code.
+		single := post("/internal/authz/effective-access/can", map[string]any{
+			"moduleKey": moduleKey, "scope": "company", "companyId": companyID,
+			"object": map[string]string{"type": "company", "id": companyID}, "relation": "admin",
+		})
+		var gotSingle map[string]map[string]any
+		decodeBody(t, single, &gotSingle)
+		if single.Code != rec.Code || gotSingle["error"]["code"] != got["error"]["code"] {
+			t.Fatalf("/can = %d %v, /batch-can = %d %v; want the same status and code", single.Code, gotSingle["error"]["code"], rec.Code, got["error"]["code"])
+		}
+	})
+
+	t.Run("an item the model does not know is refused alone: 200", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/internal/authz/effective-access/batch-can", mustJSON(t, map[string]any{
+			"moduleKey": moduleKey, "scope": "company", "companyId": companyID,
+			"items": []map[string]any{
+				{"object": map[string]string{"type": "company", "id": companyID}, "relation": "no_such_relation"},
+				{"object": map[string]string{"type": "company", "id": companyID}, "relation": "admin"},
+			},
+		}))
+		req.Header.Set("Authorization", "Bearer "+issuer.sign(t, adminSub, time.Now().Add(time.Hour)))
+		rec := httptest.NewRecorder()
+		svc.Routes().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+		}
+		var got struct {
+			Data []struct {
+				Decision struct{ Allowed bool } `json:"decision"`
+			} `json:"data"`
+		}
+		decodeBody(t, rec, &got)
+		if len(got.Data) != 2 || got.Data[0].Decision.Allowed || !got.Data[1].Decision.Allowed {
+			t.Fatalf("batch-can = %s, want the unknown relation refused and admin allowed", rec.Body.String())
 		}
 	})
 
@@ -1026,6 +1107,45 @@ func TestHandleGrants(t *testing.T) {
 	})
 	t.Run("platform operator who is not a member passes steps 1-6 (the gateway proxy's actor)", func(t *testing.T) {
 		expect(t, post(t, superSub, map[string]any{"op": "grant", "tuples": []map[string]string{tuple("hg_doc", "hg-doc-new", "viewer", "user", "hg-u3")}}), http.StatusOK, "")
+	})
+	t.Run("revoke of a tuple that is not granted: 422, nothing deleted, nothing ledgered", func(t *testing.T) {
+		revokeLedger := func() int {
+			var n int
+			if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM authz.grant_ledger WHERE object_id = 'hg-doc-new' AND op = 'revoke'`).Scan(&n); err != nil {
+				t.Fatalf("count ledger: %v", err)
+			}
+			return n
+		}
+		before, ledgerBefore := tupleCount(t, "hg-doc-new"), revokeLedger()
+
+		// A mistyped subject: the tuple names a user who holds nothing on the object.
+		rec := post(t, memberSub, map[string]any{"op": "revoke", "tuples": []map[string]string{tuple("hg_doc", "hg-doc-new", "viewer", "user", "hg-typo")}})
+		expect(t, rec, http.StatusUnprocessableEntity, errenv.CodeValidationFailed)
+		if !strings.Contains(rec.Body.String(), "nothing to revoke: hg_doc:hg-doc-new#viewer@user:hg-typo is not granted") {
+			t.Fatalf("body = %s, want it to name the tuple that is not granted", rec.Body.String())
+		}
+
+		// One stored tuple and one that is not: the request is refused whole.
+		expect(t, post(t, memberSub, map[string]any{"op": "revoke", "tuples": []map[string]string{
+			tuple("hg_doc", "hg-doc-new", "viewer", "user", "hg-u3"),
+			tuple("hg_doc", "hg-doc-new", "viewer", "user", "hg-typo"),
+		}}), http.StatusUnprocessableEntity, errenv.CodeValidationFailed)
+		if got := tupleCount(t, "hg-doc-new"); got != before {
+			t.Fatalf("tuple count after refused revokes = %d, want %d (nothing deleted)", got, before)
+		}
+		if got := revokeLedger(); got != ledgerBefore {
+			t.Fatalf("revoke ledger rows after refused revokes = %d, want %d", got, ledgerBefore)
+		}
+
+		// The stored tuple alone revokes once; the repeat has nothing left to revoke.
+		stored := map[string]any{"op": "revoke", "tuples": []map[string]string{tuple("hg_doc", "hg-doc-new", "viewer", "user", "hg-u3")}}
+		expect(t, post(t, memberSub, stored), http.StatusOK, "")
+		expect(t, post(t, memberSub, stored), http.StatusUnprocessableEntity, errenv.CodeValidationFailed)
+	})
+	t.Run("revoke of a tuple that is not granted by a bearer who may not write: 403, not 422", func(t *testing.T) {
+		// The stored-tuple check runs after every authorization rule, so it is no oracle for
+		// which tuples exist.
+		expect(t, post(t, outsideSub, map[string]any{"op": "revoke", "tuples": []map[string]string{tuple("hg_doc", "hg-doc-new", "viewer", "user", "hg-typo")}}), http.StatusForbidden, errenv.CodeAuthorizationDenied)
 	})
 }
 

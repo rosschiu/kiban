@@ -2,7 +2,7 @@
 # Wire each target to real commands as the stack solidifies. A target that isn't
 # wired yet must fail loudly, not pass silently.
 
-.PHONY: help k8s-check sdk-python-check vulncheck setup dev dev-down dev-clean public-up images-preflight images images-quickstart images-all pin-images test-stack-up test-stack-down test check fmt migrate-registry migrate-identity migrate-org migrate-authz migrate-notification migrate-timesheet migrate-docs migrate-helpdesk bench-authz test-harness web-check coverage-gate coverage-report validate-modules validate-migrations ratchet-guard license-check license-scan secret-scan docs-api docs-sdk docs docs-freshness-check docs-site quickstart-compose
+.PHONY: help k8s-check sdk-python-check vulncheck setup dev dev-down dev-clean public-up images-preflight images images-quickstart images-all pin-images test-stack-up test-stack-down test test-keycloak check fmt migrate-registry migrate-identity migrate-org migrate-authz migrate-notification migrate-timesheet migrate-docs migrate-helpdesk bench-authz test-harness web-check coverage-gate coverage-report validate-modules validate-migrations ratchet-guard license-check license-scan secret-scan docs-api docs-sdk docs docs-freshness-check docs-site quickstart-compose
 
 # VERSION defaults from the VERSION file (`v` + its contents, e.g. "v0.1.0") so `make images`
 # needs no argument on a normal release cut; `make images VERSION=v0.1.0-rc2` overrides it for an
@@ -144,6 +144,10 @@ test: ## full test suite (incl. the authz differential harness) — targets the 
 	@test -f .env.test || { echo ".env.test not found — run \`make test-stack-up\` first" >&2; exit 1; }
 	set -a; . ./.env.test; set +a; go test -race -p 1 ./...
 	$(MAKE) test-harness
+
+test-keycloak: ## live tests of everything that talks to Keycloak (bootstrap, identity) against the running test stack; start it with `KEYCLOAK_IMAGE=<ref> make test-stack-up` to test another Keycloak release
+	@test -f .env.test || { echo ".env.test not found — run \`make test-stack-up\` first" >&2; exit 1; }
+	set -a; . ./.env.test; set +a; go test -tags live -count=1 -p 1 ./internal/bootstrap ./cmd/bootstrap ./internal/identity
 
 GOVULNCHECK_VERSION := v1.8.0
 VULNCHECK ?= 1

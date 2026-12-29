@@ -1,12 +1,17 @@
 # Stock Keycloak base + realm import + the Java MFA-setup authenticator. Java authenticators are
 # Kiban behavior and ship; theming/Node stays out — no Node stage here.
+
+# The embedded release. The test stack can override it (infra/compose.test.yaml) to run the live
+# tests against another release on the support list in docs/operating.md.
+ARG KEYCLOAK_IMAGE=quay.io/keycloak/keycloak:26.8.4@sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17
+
 FROM maven:3-eclipse-temurin-17@sha256:1e539ad894cb86c5b87a9c81223732a90c6cb7c23e4ac206c2cea892538fd8d7 AS authenticator-builder
 
 WORKDIR /workspace
 COPY authenticator/ ./
 RUN mvn -q -f pom.xml package
 
-FROM quay.io/keycloak/keycloak:26.6.1@sha256:dea26401d06341095cc4ea9d66896200b55de5ca1daa1d2fcbe58493afa6e0ad
+FROM ${KEYCLOAK_IMAGE}
 
 COPY --from=authenticator-builder /workspace/target/kiban-authenticator-*.jar /opt/keycloak/providers/
 # --chown: the container runs as the non-root `keycloak` user (uid 1000, gid 0) and
